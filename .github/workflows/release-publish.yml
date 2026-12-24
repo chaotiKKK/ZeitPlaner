@@ -1,0 +1,94 @@
+name: release-publish
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        required: true
+      changes_url:
+        required: true
+      apk_url:
+        required: true
+      zip_url:
+        required: true
+      notes_url:
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ github.event.inputs.version }}
+      CHANGES_URL: ${{ github.event.inputs.changes_url }}
+      APK_URL: ${{ github.event.inputs.apk_url }}
+      ZIP_URL: ${{ github.event.inputs.zip_url }}
+      NOTES_URL: ${{ github.event.inputs.notes_url }}
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Download changes, assets, and release notes
+        run: |
+          set -euo pipefail
+          curl -fsSL -X POST --retry 5 --retry-delay 3 -o /tmp/changes.tar.gz "$CHANGES_URL"
+          mkdir -p /tmp/release
+          curl -fsSL -X POST --retry 5 --retry-delay 3 -o "/tmp/release/ZeitPlaner-v${VERSION}-release.apk" "$APK_URL"
+          curl -fsSL -X POST --retry 5 --retry-delay 3 -o "/tmp/release/ZeitPlaner-v${VERSION}-windows-x64.zip" "$ZIP_URL"
+          curl -fsSL -X POST --retry 5 --retry-delay 3 -o /tmp/release/release-notes.md "$NOTES_URL"
+          echo "afaf3edd134a7c5ae1519a0ed4ebaa60b45c253419a991014af601e03c389750  /tmp/release/ZeitPlaner-v${VERSION}-release.apk" | sha256sum -c -
+          echo "38db8950680acac292457a8e5df6357ae01eda1365986019b3176bd48f42b47a  /tmp/release/ZeitPlaner-v${VERSION}-windows-x64.zip" | sha256sum -c -
+          ls -lh /tmp/release /tmp/changes.tar.gz
+
+      - name: Apply changes and push commit
+        run: |
+          set -euo pipefail
+          tar -xzf /tmp/changes.tar.gz -C .
+          git config user.name "ZeitPlaner"
+          git config user.email "zeitplaner@users.noreply.github.com"
+          git add -A
+          git commit \
+            -m "ZeitPlaner 1.5.0: Windows-Aufgabenschritte, Abhängigkeiten und Dunkelmodus" \
+            -m "Ergänzt in der Windows-Version Aufgabenschritte, Aufgaben-Abhängigkeiten und einen gespeicherten Hell-/Dunkelmodus. Hebt Android auf versionCode 7/versionName 1.5.0, aktualisiert Versionshinweise und Build-Skripte." \
+            -m "🤖 Generated with Freebuff
+Co-Authored-By: Freebuff <noreply@freebuff.com>"
+          git push origin HEAD:main
+          echo "PUSHED_SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+          git log -1 --stat --oneline
+
+      - name: Wait for workflow cleanup commit
+        run: |
+          set -euo pipefail
+          PUSHED="$PUSHED_SHA"
+          echo "Waiting for cleanup commit after $PUSHED"
+          for i in $(seq 1 120); do
+            git fetch origin main --quiet
+            CANDIDATE=$(git rev-parse origin/main)
+            if [ "$CANDIDATE" != "$PUSHED" ] && ! git cat-file -e "$CANDIDATE:.github/workflows/release-publish.yml" 2>/dev/null; then
+              echo "CLEANUP_SHA=$CANDIDATE" >> "$GITHUB_ENV"
+              echo "Cleanup commit found: $CANDIDATE"
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "Timed out waiting for cleanup commit" >&2
+          exit 1
+
+      - name: Create GitHub release with APK and Windows ZIP
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          gh release create "v${VERSION}" \
+            "/tmp/release/ZeitPlaner-v${VERSION}-release.apk" \
+            "/tmp/release/ZeitPlaner-v${VERSION}-windows-x64.zip" \
+            --repo "${{ github.repository }}" \
+            --target "$CLEANUP_SHA" \
+            --title "ZeitPlaner ${VERSION}" \
+            --notes-file /tmp/release/release-notes.md \
+            --latest
