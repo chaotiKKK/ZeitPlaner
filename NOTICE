@@ -1,0 +1,55 @@
+ZeitPlaner – Third-party notices and icon licensing
+====================================================
+
+Code license
+------------
+The source code of ZeitPlaner is licensed under the MIT License (see LICENSE).
+
+Icons (CC-BY 4.0)
+-----------------
+- Launcher icon (adaptive foreground, background and monochrome layers under
+  app/src/main/res/drawable/ and app/src/main/res/mipmap-anydpi-v26/): original
+  work created for ZeitPlaner, licensed under Creative Commons Attribution 4.0
+  International (CC BY 4.0), https://creativecommons.org/licenses/by/4.0/.
+- Category icons (🏠, 🍽️, 🧺, 📦, 📄, 👶, 🎉 and the selectable emoji presets) are
+  Unicode emoji rendered by the device's system emoji font. They are stored as
+  text characters, not as bundled artwork. The default emoji artwork is
+  provided by the device vendor / Unicode CLDR and is not part of this APK.
+  The icon selection concept and curated preset list are licensed under
+  CC BY 4.0 as part of the ZeitPlaner visual design.
+- Attribution: "ZeitPlaner icon set, CC BY 4.0".
+
+Component icons (Apache License 2.0)
+------------------------------------
+- Material Icons / Material Symbols used through
+  androidx.compose.material:material-icons-extended are provided by Google
+  under the Apache License, Version 2.0,
+  https://www.apache.org/licenses/LICENSE-2.0.
+- Material Components and Jetpack libraries are provided by Google under the
+  Apache License, Version 2.0.
+
+ML Kit (Google APIs Terms)
+----------------------------
+- com.google.android.gms:play-services-mlkit-document-scanner and
+  com.google.mlkit:text-recognition are provided by Google under the
+  Google APIs Terms of Service and ML Kit Terms of Service
+  (https://developers.google.com/ml-kit/terms).
+- The document scanner UI and module are delivered by Google Play services
+  on the device; text recognition uses a Latin model bundled into the app.
+  ZeitPlaner sends no scanned content to Google; OCR runs on-device.
+
+Third-party libraries (not exhaustive, see Gradle dependency declarations)
+--------------------------------------------------------------------------
+- AndroidX / Jetpack Compose / Room / WorkManager / Navigation / DataStore /
+  Lifecycle / Health Connect (`androidx.health.connect:connect-client`) – Apache License 2.0
+- Health Connect is a Google/Android platform service; ZeitPlaner only reads
+  blood glucose records locally after the user grants permission and never
+  writes to Health Connect or sends the data anywhere.
+- Dagger Hilt – Apache License 2.0
+- Kotlin, kotlinx.coroutines – Apache License 2.0
+- Google Play Services Location – Android Software Development Kit License
+- Google ML Kit Document Scanner / Text Recognition – Google APIs Terms
+- JUnit 4 – Eclipse Public License 1.0
+
+No third-party icon fonts, stock artwork or copyrighted characters are
+bundled with ZeitPlaner.

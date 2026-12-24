@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">ZeitPlaner</string>
+
+    <string name="notification_channel_default_name">Reminders</string>
+    <string name="notification_channel_default_desc">Regular task reminders</string>
+    <string name="notification_channel_high_name">Urgent reminders</string>
+    <string name="notification_channel_high_desc">Highlighted reminders after a snooze</string>
+    <string name="notification_channel_service_name">Overlay reminder</string>
+    <string name="notification_channel_service_desc">Shows an optional reminder card over other apps</string>
+
+    <string name="notification_title_level_0">Reminder: %1$s</string>
+    <string name="notification_title_level_1">Follow-up: %1$s</string>
+    <string name="notification_title_level_2">Urgent: %1$s</string>
+    <string name="notification_title_level_3">Important: %1$s</string>
+    <string name="notification_title_level_4">Very urgent: %1$s</string>
+    <string name="notification_title_level_5">Final warning: %1$s</string>
+    <string name="notification_body">%1$s · %2$d min · Level %3$d/%4$d\n“Later” reminds you again in %5$d min.</string>
+    <string name="notification_action_done">Done</string>
+    <string name="notification_action_snooze">Later (%1$d min)</string>
+
+    <string name="tts_level_0">Reminder: %1$s.</string>
+    <string name="tts_level_1">Reminder: %1$s. Please do not forget it.</string>
+    <string name="tts_level_2">Urgent reminder: %1$s. Please do it now.</string>
+    <string name="tts_level_3">Important reminder: %1$s. You already postponed this task. Please do it now.</string>
+    <string name="tts_level_4">Very urgent: %1$s. This task has been postponed several times.</string>
+    <string name="tts_level_5">Final warning: %1$s. Please do it now or mark it as done.</string>
+    <string name="tts_test_text">ZeitPlaner voice output works.</string>
+
+    <string name="overlay_service_title">Reminder is shown</string>
+    <string name="overlay_service_text">ZeitPlaner reminds you of a task.</string>
+    <string name="overlay_stage">REMINDER · LEVEL %1$d/%2$d</string>
+    <string name="overlay_snooze_hint">“Later” reminds you again in %1$d minutes.</string>
+</resources>

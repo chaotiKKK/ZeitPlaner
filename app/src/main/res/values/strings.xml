@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">ZeitPlaner</string>
+
+    <!-- Notification channels -->
+    <string name="notification_channel_default_name">Erinnerungen</string>
+    <string name="notification_channel_default_desc">Normale Erinnerungen an Aufgaben und Alltagsroutinen</string>
+    <string name="notification_channel_high_name">Dringende Erinnerungen</string>
+    <string name="notification_channel_high_desc">Hervorgehobene Erinnerungen an Aufgaben und Routinen nach einem Aufschub</string>
+    <string name="notification_channel_service_name">Overlay-Erinnerung</string>
+    <string name="notification_channel_service_desc">Zeigt eine optionale Erinnerungskarte für Aufgaben oder Routinen über anderen Apps</string>
+
+    <!-- Notification titles by escalation level -->
+    <string name="notification_title_level_0">Erinnerung: %1$s</string>
+    <string name="notification_title_level_1">Nachfassen: %1$s</string>
+    <string name="notification_title_level_2">Dringend: %1$s</string>
+    <string name="notification_title_level_3">Wichtig: %1$s</string>
+    <string name="notification_title_level_4">Sehr dringend: %1$s</string>
+    <string name="notification_title_level_5">Letzte Warnung: %1$s</string>
+    <string name="notification_body">%1$s · %2$d Min · Stufe %3$d/%4$d\n„Später“ erinnert in %5$d Min erneut.</string>
+    <string name="notification_action_done">Erledigt</string>
+    <string name="notification_action_snooze">Später (%1$d Min)</string>
+
+    <!-- Spoken reminders -->
+    <string name="tts_level_0">Erinnerung: %1$s.</string>
+    <string name="tts_level_1">Erinnerung: %1$s. Bitte nicht vergessen.</string>
+    <string name="tts_level_2">Dringende Erinnerung: %1$s. Bitte jetzt erledigen.</string>
+    <string name="tts_level_3">Wichtige Erinnerung: %1$s. Diese Aufgabe wurde bereits aufgeschoben. Bitte jetzt erledigen.</string>
+    <string name="tts_level_4">Sehr dringend: %1$s. Diese Aufgabe wurde mehrfach aufgeschoben.</string>
+    <string name="tts_level_5">Letzte Warnung: %1$s. Bitte sofort erledigen oder als erledigt markieren.</string>
+    <string name="routine_tts_level_3">Wichtige Erinnerung: %1$s. Diese Alltagsroutine wurde bereits aufgeschoben. Bitte jetzt erledigen.</string>
+    <string name="routine_tts_level_4">Sehr dringend: %1$s. Diese Alltagsroutine wurde mehrfach aufgeschoben.</string>
+    <string name="tts_test_text">ZeitPlaner Sprachansage funktioniert.</string>
+
+    <!-- Overlay -->
+    <string name="overlay_service_title">Erinnerung wird angezeigt</string>
+    <string name="overlay_service_text">ZeitPlaner erinnert dich an eine Aufgabe oder Alltagsroutine.</string>
+    <string name="overlay_stage">ERINNERUNG · STUFE %1$d/%2$d</string>
+    <string name="overlay_snooze_hint">„Später“ erinnert in %1$d Minuten erneut.</string>
+
+    <!-- Routine notifications -->
+    <string name="routine_notification_category">Alltag</string>
+
+    <!-- Glucose alarms -->
+    <string name="notification_channel_glucose_name">Glukose-Alarme</string>
+    <string name="notification_channel_glucose_desc">Schwellenwert-Alarme für Blutzuckerwerte (kein zugelassenes CGM-System)</string>
+
+    <!-- Health Connect privacy rationale -->
+    <string name="health_connect_rationale_title">Health Connect – Datenschutz &amp; Zweck</string>
+</resources>

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="teal_primary">#00695C</color>
+    <color name="teal_deep">#003B34</color>
+    <color name="pastel_green">#C8F2DC</color>
+    <color name="pastel_turquoise">#B9F3EA</color>
+    <color name="window_background">#F3FAF7</color>
+    <color name="text_primary">#0E1F1A</color>
+    <color name="ic_launcher_background">#00695C</color>
+</resources>
