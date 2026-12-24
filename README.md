@@ -1,5 +1,7 @@
 # ZeitPlaner
 
+**Deutsch** | [English](README.en.md)
+
 **ZeitPlaner** ist eine ganzheitliche Zeit- und Selbstmanagement-App für Android auf Basis von Kalenderwochen (KW 1–53): Tagesübersicht „Heute“, Jahresplaner, Realismus-Check für geplante Zeiträume, Spracheingabe für Aufgaben und Zeiträume, eskalierende Erinnerungen, frei definierbare Aufgabenschritte gegen Prokrastination, frei definierbare Alltagsroutinen mit Rhythmus-Übersicht und optionalen Erinnerungen, ein Post-Scanner mit lokaler OCR-Texterkennung und Dokumentenverwaltung sowie ein lokales Diabetes-Modul mit Glukose-Tagebuch, Health-Connect-Import, Auswertung und Schwellenwert-Alarmen.
 
 | Feld | Wert |
@@ -12,6 +14,8 @@
 | UI-Sprachen | Deutsch (Primär), Englisch (Fallback bei englischer Systemsprache) |
 | Lizenzen | MIT (Code), CC BY 4.0 (Icons), Apache 2.0 (Material Icons / Bibliotheken), Google APIs Terms (ML Kit) |
 | APK | `dist/ZeitPlaner-v1.4.0-release.apk` |
+| Repository | [github.com/chaotiKKK/ZeitPlaner](https://github.com/chaotiKKK/ZeitPlaner) |
+| Download | [Aktuelles Release (APK)](https://github.com/chaotiKKK/ZeitPlaner/releases/latest) |
 
 ---
 
