@@ -9,9 +9,11 @@ import de.zeitplaner.desktop.data.DesktopStore
 import de.zeitplaner.desktop.data.TaskError
 import de.zeitplaner.desktop.data.TaskFilter
 import de.zeitplaner.desktop.model.DTask
+import de.zeitplaner.desktop.model.DTaskStep
 import de.zeitplaner.desktop.model.isOnceDone
 import java.awt.BorderLayout
 import java.awt.Color
+import java.awt.Component
 import java.awt.Cursor
 import java.awt.FlowLayout
 import java.awt.Window
@@ -21,10 +23,16 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import javax.swing.Box
+import javax.swing.BoxLayout
+import javax.swing.DefaultListCellRenderer
+import javax.swing.DefaultListModel
 import javax.swing.JButton
+import javax.swing.JCheckBox
 import javax.swing.JLabel
+import javax.swing.JList
 import javax.swing.JPanel
 import javax.swing.JTable
+import javax.swing.ListSelectionModel
 import javax.swing.SwingConstants
 import javax.swing.SwingUtilities
 import javax.swing.border.EmptyBorder
@@ -46,6 +54,8 @@ class TasksPanel(private val store: DesktopStore) : JPanel(BorderLayout()) {
         tr("Wiederholung", "Recurrence"),
         tr("Priorität", "Priority"),
         tr("Erinnerung", "Reminder"),
+        tr("Schritte", "Steps"),
+        tr("Abhängigkeit", "Dependency"),
         tr("Tags", "Tags"),
     )
     private val model = SimpleTableModel(columns)
@@ -59,8 +69,8 @@ class TasksPanel(private val store: DesktopStore) : JPanel(BorderLayout()) {
         val page = pagePanel(
             tr("Aufgaben", "Tasks"),
             tr(
-                "Alle Aufgaben mit Kategorie, Aufwand, Wiederholung und optionaler Erinnerung. Erinnerungen werden angezeigt, solange ZeitPlaner läuft.",
-                "All tasks with category, effort, recurrence, and an optional reminder. Reminders are shown while ZeitPlaner is running.",
+                "Alle Aufgaben mit Kategorie, Aufwand, Wiederholung, Schritten, Abhängigkeiten und optionaler Erinnerung. Erinnerungen werden angezeigt, solange ZeitPlaner läuft.",
+                "All tasks with category, effort, recurrence, steps, dependencies, and an optional reminder. Reminders are shown while ZeitPlaner is running.",
             ),
         )
         val card = CardPanel(14)
@@ -93,6 +103,7 @@ class TasksPanel(private val store: DesktopStore) : JPanel(BorderLayout()) {
         actions.add(primaryButton(tr("Neue Aufgabe", "New task")) { openEditor(null) })
         actions.add(secondaryButton(tr("Bearbeiten", "Edit")) { withSelected { openEditor(it) } })
         actions.add(secondaryButton(tr("Erledigt", "Done")) { withSelected { toggleDone(it) } })
+        actions.add(secondaryButton(tr("Schritt fertig", "Complete step")) { withSelected { completeNextStep(it) } })
         actions.add(secondaryButton(tr("Duplizieren", "Duplicate")) { withSelected { duplicate(it) } })
         actions.add(dangerButton(tr("Löschen", "Delete")) { withSelected { delete(it) } })
         actionRow.add(actions, BorderLayout.WEST)
@@ -101,6 +112,7 @@ class TasksPanel(private val store: DesktopStore) : JPanel(BorderLayout()) {
         card.add(top, BorderLayout.NORTH)
 
         styleTable(table)
+        table.autoResizeMode = JTable.AUTO_RESIZE_OFF
         table.setDefaultRenderer(Any::class.java, paddedRenderer())
         table.columnModel.getColumn(0).apply {
             preferredWidth = 36
@@ -109,21 +121,38 @@ class TasksPanel(private val store: DesktopStore) : JPanel(BorderLayout()) {
             cellRenderer = paddedRenderer(SwingConstants.CENTER, bold = true)
         }
         table.columnModel.getColumn(1).apply {
-            preferredWidth = 240
+            preferredWidth = 200
             cellRenderer = paddedRenderer(bold = true, foregroundForRow = { rowColors.getOrNull(it) }, tooltipForRow = { rowTooltips.getOrNull(it) })
         }
-        table.columnModel.getColumn(2).preferredWidth = 140
+        table.columnModel.getColumn(2).preferredWidth = 110
         table.columnModel.getColumn(3).apply {
-            preferredWidth = 80
+            preferredWidth = 65
             cellRenderer = paddedRenderer(SwingConstants.RIGHT)
         }
-        table.columnModel.getColumn(4).preferredWidth = 130
-        table.columnModel.getColumn(5).preferredWidth = 90
+        table.columnModel.getColumn(4).preferredWidth = 105
+        table.columnModel.getColumn(5).preferredWidth = 75
         table.columnModel.getColumn(6).apply {
-            preferredWidth = 150
+            preferredWidth = 120
             cellRenderer = paddedRenderer(foregroundForRow = { rowColors.getOrNull(it) })
         }
-        table.columnModel.getColumn(7).preferredWidth = 140
+        table.columnModel.getColumn(7).apply {
+            preferredWidth = 170
+            cellRenderer = paddedRenderer(
+                foregroundForRow = { rowColors.getOrNull(it) },
+                tooltipForRow = { rowTooltips.getOrNull(it) },
+            )
+        }
+        table.columnModel.getColumn(8).apply {
+            preferredWidth = 175
+            cellRenderer = paddedRenderer(
+                foregroundForRow = { rowColors.getOrNull(it) },
+                tooltipForRow = { rowTooltips.getOrNull(it) },
+            )
+        }
+        table.columnModel.getColumn(9).apply {
+            preferredWidth = 100
+            cellRenderer = paddedRenderer(tooltipForRow = { rowTooltips.getOrNull(it) })
+        }
         table.addMouseListener(object : MouseAdapter() {
             override fun mouseClicked(e: MouseEvent) {
                 if (!SwingUtilities.isLeftMouseButton(e)) return
@@ -174,6 +203,14 @@ class TasksPanel(private val store: DesktopStore) : JPanel(BorderLayout()) {
         }
     }
 
+    private fun completeNextStep(task: DTask) {
+        if (task.isOnceDone() || task.steps.none { !it.isDone }) {
+            infoDialog(this, tr("Diese Aufgabe hat keine offenen Schritte.", "This task has no open steps."))
+            return
+        }
+        store.completeNextStep(task.id)
+    }
+
     private fun duplicate(task: DTask) {
         val newId = store.duplicateTask(task.id)
         if (newId != null) {
@@ -204,13 +241,18 @@ class TasksPanel(private val store: DesktopStore) : JPanel(BorderLayout()) {
             button.text = "${taskFilterLabel(entry)} (${counts[entry] ?: 0})"
             val selected = entry == filter
             button.background = if (selected) PRIMARY else null
-            button.foreground = if (selected) Color.WHITE else UIManagerForeground()
+            button.foreground = if (selected) ON_PRIMARY else UIManagerForeground()
             button.isOpaque = selected
             button.putClientProperty("JButton.buttonType", if (selected) "roundRect" else "outlined")
         }
         val selectedId = selectedTask()?.id
         val tasks = store.filterTasks(filter, query = searchField.text, now = now)
         val categories = store.data.categories.associateBy { it.id }
+        val tasksById = store.data.tasks.associateBy { it.id }
+        val dependencySatisfied = store.dependencySatisfaction()
+        val waitingTaskIds = tasks
+            .filter { it.dependsOnTaskIds.isNotEmpty() && dependencySatisfied[it.id] == false }
+            .mapTo(mutableSetOf()) { it.id }
         val zone = ZoneId.systemDefault()
         val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
         val dayStart = today.atStartOfDay(zone).toInstant().toEpochMilli()
@@ -220,12 +262,26 @@ class TasksPanel(private val store: DesktopStore) : JPanel(BorderLayout()) {
             when {
                 overdue -> ERROR_RED
                 task.isOnceDone() -> OUTLINE
+                task.id in waitingTaskIds -> YELLOW_ACCENT
                 else -> null
             }
         }
         rowTooltips = tasks.map { task ->
             buildString {
                 if (task.description.isNotBlank()) append(task.description).append("\n")
+                if (task.steps.isNotEmpty()) {
+                    append(tr("Schritte:", "Steps:")).append("\n")
+                    task.steps.forEach { step ->
+                        append(if (step.isDone) "✓ " else "○ ").append(step.title)
+                        append(" · ").append(tr("${step.estimatedMinutes} Min", "${step.estimatedMinutes} min")).append("\n")
+                    }
+                }
+                if (task.dependsOnTaskIds.isNotEmpty()) {
+                    val names = task.dependsOnTaskIds.mapNotNull { id -> tasksById[id]?.name }
+                    if (names.isNotEmpty()) {
+                        append(tr("Voraussetzungen: ", "Prerequisites: ")).append(names.joinToString(", ")).append("\n")
+                    }
+                }
                 if (task.tags.isNotEmpty()) append(tr("Tags: ", "Tags: ")).append(task.tags.joinToString(", "))
             }.trim().ifEmpty { null }
         }
@@ -244,6 +300,21 @@ class TasksPanel(private val store: DesktopStore) : JPanel(BorderLayout()) {
                     task.reminderEnabled && task.reminderAt != null -> formatReminder(task.reminderAt, now)
                     else -> "—"
                 }
+                val stepDone = task.steps.count { it.isDone }
+                val nextStep = if (done) null else task.steps.firstOrNull { !it.isDone }
+                val stepsText = when {
+                    task.steps.isEmpty() -> "—"
+                    nextStep != null -> tr(
+                        "$stepDone/${task.steps.size} · ${nextStep.title}",
+                        "$stepDone/${task.steps.size} · ${nextStep.title}",
+                    )
+                    else -> "$stepDone/${task.steps.size}"
+                }
+                val dependencyText = when {
+                    task.dependsOnTaskIds.isEmpty() -> "—"
+                    task.id in waitingTaskIds -> tr("Wartet auf Voraussetzung", "Waiting for prerequisite")
+                    else -> tr("Voraussetzung erfüllt", "Prerequisite met")
+                }
                 listOf(
                     symbol,
                     task.name,
@@ -252,6 +323,8 @@ class TasksPanel(private val store: DesktopStore) : JPanel(BorderLayout()) {
                     recurrenceText(task.recurrence, task.recurrenceNWeeks),
                     task.priority.label(),
                     reminder,
+                    stepsText,
+                    dependencyText,
                     task.tags.joinToString(", ") { "#$it" },
                 )
             },
@@ -318,6 +391,20 @@ class TaskEditDialog(
         5,
         existing?.maxEscalation ?: store.data.settings.defaultMaxEscalation,
     )
+    private val steps = existing?.steps.orEmpty().sortedBy { it.sortOrder }.map { it.copy() }.toMutableList()
+    private val stepsModel = DefaultListModel<DTaskStep>()
+    private val stepsList = JList(stepsModel)
+    private val stepTitleField = textField(20)
+    private val stepMinutesSpinner = intSpinner(5, 600, 10, 5)
+    private val addStepButton = secondaryButton(tr("Hinzufügen", "Add")) { addStep() }
+    private val stepUpButton = secondaryButton("↑") { moveSelectedStep(-1) }
+    private val stepDownButton = secondaryButton("↓") { moveSelectedStep(1) }
+    private val stepRemoveButton = secondaryButton(tr("Entfernen", "Remove")) { removeSelectedStep() }
+    private val stepsCountLabel = mutedLabel("")
+    private val dependencyTasks = store.data.tasks
+        .filter { it.id != existing?.id }
+        .sortedBy { it.name.lowercase() }
+    private val dependencyBoxes = mutableListOf<Pair<Long, JCheckBox>>()
 
     init {
         val defaultReminderMinute = existing?.reminderTimeMinute
@@ -336,6 +423,109 @@ class TaskEditDialog(
         addRow(tr("Kategorie", "Category"), categoryCombo)
         addRow(tr("Beschreibung", "Description"), scroll(descriptionArea).apply { preferredSize = java.awt.Dimension(360, 76) })
         addRow(tr("Aufwand (Minuten)", "Effort (minutes)"), effortSpinner)
+
+        stepsList.apply {
+            visibleRowCount = 4
+            selectionMode = ListSelectionModel.SINGLE_SELECTION
+            background = SURFACE
+            foreground = TEXT_PRIMARY
+            fixedCellHeight = 28
+            cellRenderer = object : DefaultListCellRenderer() {
+                override fun getListCellRendererComponent(
+                    list: JList<*>?,
+                    value: Any?,
+                    index: Int,
+                    isSelected: Boolean,
+                    cellHasFocus: Boolean,
+                ): Component {
+                    val step = value as? DTaskStep
+                    val done = step?.isDone == true
+                    val text = step?.let {
+                        tr(
+                            "${index + 1}. ${if (done) "✓ " else ""}${it.title} · ${it.estimatedMinutes} Min",
+                            "${index + 1}. ${if (done) "✓ " else ""}${it.title} · ${it.estimatedMinutes} min",
+                        )
+                    }.orEmpty()
+                    val component = super.getListCellRendererComponent(list, text, index, isSelected, cellHasFocus)
+                    if (component is JLabel) {
+                        component.font = uiFont(13f, done)
+                        component.border = EmptyBorder(4, 8, 4, 8)
+                    }
+                    return component
+                }
+            }
+        }
+        stepsList.addListSelectionListener { if (!it.valueIsAdjusting) updateStepControls() }
+        stepTitleField.toolTipText = tr("Titel des Schritts (max. 140 Zeichen)", "Step title (max. 140 characters)")
+        stepTitleField.addActionListener { addStep() }
+
+        val stepsBox = vBox()
+        stepsBox.add(bodyLabel(tr("Aufgabenschritte", "Task steps")))
+        stepsBox.add(Box.createVerticalStrut(2))
+        stepsBox.add(
+            mutedLabel(
+                tr(
+                    "Bis zu 30 Teilschritte (5–600 Min je Schritt). Der letzte offene Schritt schließt die Aufgabe ab; bei wiederkehrenden Aufgaben starten die Schritte neu.",
+                    "Up to 30 steps (5–600 min each). The last open step completes the task; recurring tasks restart the steps.",
+                ),
+            ),
+        )
+        stepsBox.add(Box.createVerticalStrut(6))
+        stepsBox.add(
+            scroll(stepsList).apply {
+                preferredSize = java.awt.Dimension(480, 110)
+                alignmentX = Component.LEFT_ALIGNMENT
+            },
+        )
+        stepsBox.add(Box.createVerticalStrut(6))
+        stepsBox.add(
+            hBox(6, stepTitleField, stepMinutesSpinner, bodyLabel("Min"), addStepButton).apply {
+                alignmentX = Component.LEFT_ALIGNMENT
+            },
+        )
+        stepsBox.add(Box.createVerticalStrut(4))
+        stepsBox.add(
+            hBox(6, stepUpButton, stepDownButton, stepRemoveButton, stepsCountLabel).apply {
+                alignmentX = Component.LEFT_ALIGNMENT
+            },
+        )
+        addBlock(stepsBox, 8, 8)
+
+        val dependencyBox = vBox()
+        dependencyBox.add(bodyLabel(tr("Voraussetzungen", "Prerequisites")))
+        dependencyBox.add(Box.createVerticalStrut(2))
+        dependencyBox.add(
+            mutedLabel(
+                tr(
+                    "Aufgaben, die zuerst erledigt sein müssen. Eine Aufgabe wird erst erinnert, wenn alle Voraussetzungen erfüllt sind.",
+                    "Tasks that must be completed first. A task is only reminded once all prerequisites are met.",
+                ),
+            ),
+        )
+        dependencyBox.add(Box.createVerticalStrut(4))
+        if (dependencyTasks.isEmpty()) {
+            dependencyBox.add(mutedLabel(tr("Keine weiteren Aufgaben vorhanden.", "No other tasks available.")))
+        } else {
+            val existingDependencies = existing?.dependsOnTaskIds.orEmpty().toSet()
+            val dependencyPanel = JPanel().apply {
+                layout = BoxLayout(this, BoxLayout.Y_AXIS)
+                isOpaque = false
+            }
+            dependencyTasks.forEach { candidate ->
+                val label = candidate.name + if (candidate.isOnceDone()) " ✓" else ""
+                val box = checkBox(label, candidate.id in existingDependencies)
+                box.alignmentX = Component.LEFT_ALIGNMENT
+                dependencyBoxes += candidate.id to box
+                dependencyPanel.add(box)
+            }
+            dependencyBox.add(
+                scroll(dependencyPanel).apply {
+                    preferredSize = java.awt.Dimension(480, 110)
+                    alignmentX = Component.LEFT_ALIGNMENT
+                },
+            )
+        }
+        addBlock(dependencyBox, 8, 8)
 
         val recurrenceRow = hBox(6, recurrenceCombo, nWeeksSpinner, bodyLabel(tr("Wochen", "weeks")))
         addRow(tr("Wiederholung", "Recurrence"), recurrenceRow)
@@ -377,6 +567,7 @@ class TaskEditDialog(
 
         recurrenceCombo.addActionListener { updateNWeeks() }
         updateNWeeks()
+        rebuildStepList()
 
         onSave {
             if (nameField.text.isBlank()) {
@@ -435,6 +626,8 @@ class TaskEditDialog(
                     false
                 },
                 lastCompletedAt = base.lastCompletedAt,
+                steps = steps.toList(),
+                dependsOnTaskIds = dependencyBoxes.filter { it.second.isSelected }.map { it.first },
             )
             val error = store.saveTask(task)
             if (error != null) {
@@ -444,6 +637,59 @@ class TaskEditDialog(
                 true
             }
         }
+    }
+
+    private fun rebuildStepList(selectedIndex: Int = stepsList.selectedIndex) {
+        stepsModel.clear()
+        steps.forEach { stepsModel.addElement(it) }
+        if (steps.isNotEmpty()) {
+            stepsList.selectedIndex = selectedIndex.coerceIn(0, steps.lastIndex)
+        }
+        updateStepControls()
+    }
+
+    private fun updateStepControls() {
+        val index = stepsList.selectedIndex
+        val canAdd = steps.size < DesktopStore.MAX_STEPS
+        stepsCountLabel.text = tr("${steps.size} von ${DesktopStore.MAX_STEPS} Schritten", "${steps.size} of ${DesktopStore.MAX_STEPS} steps")
+        addStepButton.isEnabled = canAdd
+        stepTitleField.isEnabled = canAdd
+        stepMinutesSpinner.isEnabled = canAdd
+        stepUpButton.isEnabled = index > 0
+        stepDownButton.isEnabled = index in 0 until steps.lastIndex
+        stepRemoveButton.isEnabled = index in steps.indices
+    }
+
+    private fun addStep() {
+        val title = stepTitleField.text.trim()
+        if (title.isEmpty() || steps.size >= DesktopStore.MAX_STEPS) {
+            errorDialog(this, tr("Bitte einen Schritt-Titel eingeben (maximal 30 Schritte).", "Please enter a step title (maximum 30 steps)."))
+            return
+        }
+        steps += DTaskStep(
+            id = (steps.maxOfOrNull { it.id } ?: 0L) + 1L,
+            title = title.take(140),
+            estimatedMinutes = spinnerIntValue(stepMinutesSpinner),
+        )
+        stepTitleField.text = ""
+        rebuildStepList(selectedIndex = steps.lastIndex)
+        stepsList.ensureIndexIsVisible(steps.lastIndex)
+    }
+
+    private fun moveSelectedStep(delta: Int) {
+        val index = stepsList.selectedIndex
+        val target = index + delta
+        if (index !in steps.indices || target !in steps.indices) return
+        val item = steps.removeAt(index)
+        steps.add(target, item)
+        rebuildStepList(selectedIndex = target)
+    }
+
+    private fun removeSelectedStep() {
+        val index = stepsList.selectedIndex
+        if (index !in steps.indices) return
+        steps.removeAt(index)
+        rebuildStepList(selectedIndex = index.coerceAtMost(steps.lastIndex))
     }
 
     private fun updateNWeeks() {

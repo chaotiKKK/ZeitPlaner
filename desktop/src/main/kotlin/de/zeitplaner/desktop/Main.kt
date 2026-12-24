@@ -1,6 +1,5 @@
 package de.zeitplaner.desktop
 
-import com.formdev.flatlaf.FlatLightLaf
 import de.zeitplaner.app.domain.diabetes.GlucoseCalculator
 import de.zeitplaner.app.domain.model.DocumentStatus
 import de.zeitplaner.app.domain.model.DocumentType
@@ -12,19 +11,19 @@ import de.zeitplaner.desktop.model.DCategory
 import de.zeitplaner.desktop.model.DDocument
 import de.zeitplaner.desktop.model.DRoutine
 import de.zeitplaner.desktop.model.DTask
+import de.zeitplaner.desktop.model.DTaskStep
 import de.zeitplaner.desktop.ui.MainFrame
+import de.zeitplaner.desktop.ui.applyLookAndFeel
 import de.zeitplaner.desktop.ui.englishUi
-import java.awt.Font
 import java.awt.GraphicsEnvironment
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.Paths
 import java.time.LocalDate
 import javax.swing.SwingUtilities
-import javax.swing.UIManager
 import kotlin.system.exitProcess
 
-private const val APP_VERSION = "1.4.1"
+private const val APP_VERSION = "1.5.0"
 
 fun main(args: Array<String>) {
     var dataDir: String? = null
@@ -79,22 +78,11 @@ private fun printUsage() {
 }
 
 private fun launchUi(dataDir: String?) {
-    try {
-        FlatLightLaf.setup()
-        UIManager.put("defaultFont", Font("Segoe UI", Font.PLAIN, 13))
-        UIManager.put("Component.arc", 10)
-        UIManager.put("Button.arc", 10)
-        UIManager.put("TextComponent.arc", 8)
-        UIManager.put("ProgressBar.arc", 8)
-        UIManager.put("TabbedPane.showTabSeparators", true)
-        UIManager.put("ScrollBar.width", 12)
-    } catch (error: Throwable) {
-        System.err.println("Look and feel could not be initialised: ${error.message}")
-    }
     SwingUtilities.invokeLater {
         try {
             val store = if (dataDir != null) DesktopStore(Paths.get(dataDir).resolve("zeitplaner.json")) else DesktopStore()
             store.load()
+            applyLookAndFeel(store.data.settings.darkMode)
             val frame = MainFrame(store)
             frame.isVisible = true
         } catch (error: Throwable) {
@@ -143,16 +131,21 @@ private fun runSelfCheck(): Int {
                 recurrence = RecurrenceType.ONCE,
                 reminderEnabled = true,
                 reminderAt = now + 3_600_000L,
+                steps = listOf(
+                    DTaskStep(title = "Schritt 1", estimatedMinutes = 10),
+                    DTaskStep(title = "Schritt 2", estimatedMinutes = 15),
+                ),
             ),
         )
         check("save task", taskError == null, taskError?.name ?: "")
         val task = store.data.tasks.firstOrNull { it.name == "Selbsttest-Aufgabe" }
-        check("task persisted", task != null)
+        check("task persisted with steps", task != null && task.steps.size == 2)
         if (task != null) {
-            store.completeTask(task.id)
-            check("complete one-time task", store.data.tasks.first { it.id == task.id }.isCompleted)
+            check("first step completes", !store.completeNextStep(task.id, now) && store.data.tasks.first { it.id == task.id }.steps.first().isDone)
+            check("last step completes one-time task", store.completeNextStep(task.id, now) && store.data.tasks.first { it.id == task.id }.isCompleted)
             val copyId = store.duplicateTask(task.id)
-            check("duplicate task", copyId != null && store.data.tasks.any { it.id == copyId })
+            val copy = store.data.tasks.firstOrNull { it.id == copyId }
+            check("duplicate task resets steps", copyId != null && copy != null && copy.steps.size == 2 && copy.steps.none { it.isDone })
         }
 
         val routineError = store.saveRoutine(DRoutine(name = "Selbsttest-Routine", daysMask = RhythmCalculator.ALL_DAYS_MASK, startMinute = 8 * 60, durationMinutes = 15))
@@ -189,12 +182,20 @@ private fun runSelfCheck(): Int {
         val decision = store.evaluateGlucoseAlarm(now)
         check("glucose alarm evaluation runs", !decision.shouldNotify || decision.alertLevel != null)
 
+        store.saveAppSettings(store.data.settings.copy(darkMode = true))
+        check("dark mode setting saved", store.data.settings.darkMode)
+
         val backup = tempDir.resolve("backup.json")
         check("backup export", store.exportBackup(backup) && Files.isRegularFile(backup))
         val importError = store.importBackup(backup)
         check("backup import", importError == null, importError ?: "")
         check("data file written", Files.isRegularFile(file))
-        check("reload from disk", DesktopStore(file).also { it.load() }.data.tasks.size == store.data.tasks.size)
+        val reloaded = DesktopStore(file).also { it.load() }
+        check("reload from disk", reloaded.data.tasks.size == store.data.tasks.size)
+        check(
+            "reload keeps steps and appearance",
+            reloaded.data.tasks.first { it.name == "Selbsttest-Aufgabe" }.steps.size == 2 && reloaded.data.settings.darkMode,
+        )
 
         // Verify all exported unit formatting helpers run without a display.
         check("glucose formatting", GlucoseCalculator.format(120.0, de.zeitplaner.app.domain.diabetes.GlucoseUnit.MG_DL).contains("120"))

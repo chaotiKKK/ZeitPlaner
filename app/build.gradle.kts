@@ -8,8 +8,8 @@ plugins {
     id("com.google.dagger.hilt.android")
 }
 
-val appVersionName = "1.4.1"
-val appVersionCode = 6
+val appVersionName = "1.5.0"
+val appVersionCode = 7
 
 base {
     archivesName.set("ZeitPlaner-v$appVersionName")

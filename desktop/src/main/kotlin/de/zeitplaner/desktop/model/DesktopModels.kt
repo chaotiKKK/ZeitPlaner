@@ -52,6 +52,16 @@ data class DCategory(
 )
 
 @Serializable
+data class DTaskStep(
+    val id: Long = 0,
+    val title: String = "",
+    val estimatedMinutes: Int = 10,
+    val sortOrder: Int = 0,
+    val isDone: Boolean = false,
+    val doneAt: Long? = null,
+)
+
+@Serializable
 data class DTask(
     val id: Long = 0,
     val name: String = "",
@@ -81,6 +91,8 @@ data class DTask(
     val escalationLevel: Int = 0,
     val isCompleted: Boolean = false,
     val lastCompletedAt: Long? = null,
+    val steps: List<DTaskStep> = emptyList(),
+    val dependsOnTaskIds: List<Long> = emptyList(),
 )
 
 @Serializable
@@ -163,6 +175,7 @@ data class DSettings(
     val quietEndMinute: Int = 7 * 60,
     val defaultMaxEscalation: Int = 3,
     val ttsEnabled: Boolean = true,
+    val darkMode: Boolean = false,
 )
 
 @Serializable

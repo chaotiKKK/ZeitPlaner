@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Builds the portable Windows x64 package of ZeitPlaner:
 #   - runs the shared domain tests and the desktop store tests
-#   - builds the fat jar (desktop/build/libs/ZeitPlaner-1.4.1.jar)
+#   - builds the fat jar (desktop/build/libs/ZeitPlaner-1.5.0.jar)
 #   - bundles the Temurin 17 Windows x64 JRE and wraps the jar with Launch4j
 #     into ZeitPlaner.exe (with icon and version info)
-#   - writes dist/ZeitPlaner-v1.4.1-windows-x64.zip
+#   - writes dist/ZeitPlaner-v1.5.0-windows-x64.zip
 #
 # Requirements: bash, JDK 17 (JAVA_HOME or java on PATH), curl, unzip, zip, tar, python3.
 # Downloads (cached under desktop/build/windows-cache):
@@ -18,7 +18,7 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 
-VERSION="1.4.1"
+VERSION="1.5.0"
 PACKAGE_NAME="ZeitPlaner-v${VERSION}-windows-x64"
 BUILD_DIR="$ROOT_DIR/desktop/build/windows"
 CACHE_DIR="$ROOT_DIR/desktop/build/windows-cache"
@@ -326,7 +326,7 @@ Funktionen der Windows-Version
 ------------------------------
 - Heute: Tagesübersicht mit Aufgaben, Routinen, fälliger Post und letztem Glukosewert
 - Aufgaben: Einmalig/wiederkehrend, Kategorien, Priorität, Zeitfenster, KW-Liste, Tags,
-  Erinnerungen, Duplizieren, Erledigen, Filter und Suche
+  Erinnerungen, Aufgabenschritte, Abhängigkeiten, Duplizieren, Erledigen, Filter und Suche
 - Planer: Jahresplaner mit KW 1–53 und gespeicherten Plänen, Planen Modus A (Realismus-Check)
   und Modus B (frühester realistischer Zeitraum)
 - Alltag: Routinen mit Wochentagen, Startzeit, Dauer, Abhaken für heute/vergangene Tage,
@@ -335,7 +335,7 @@ Funktionen der Windows-Version
   (Zeit im Zielbereich, Durchschnitt, Min–Max, GMI-Schätzwert), Schwellenwert-Alarme
 - Post: Dokumente mit Typ, Status, Fälligkeit, Suche, Notizen, Tags und optionaler
   Verknüpfung zu einer lokalen Datei (öffnen mit dem Systemprogramm)
-- Einstellungen: Kategorien, Ruhezeiten, Datenordner, JSON-Sicherung
+- Einstellungen: Kategorien, Darstellung (Hell-/Dunkelmodus), Ruhezeiten, Datenordner, JSON-Sicherung
 
 Wichtige Grenzen
 ----------------
@@ -347,7 +347,6 @@ Wichtige Grenzen
 - Health-Connect-Anbindung, Kamera-Scan/OCR, Standort-Geofence, Sprachsteuerung,
   Vollbild-/Overlay-Erinnerungen und Sprachansage (TTS) gibt es nur in der Android-App.
 - Routinen-Erinnerungen sind auf Windows nicht enthalten (nur Abhaken/Check-ins).
-- Aufgabenschritte (Teilschritte), Aufgaben-Abhängigkeiten und ein Dunkelmodus sind nicht portiert.
 - Voraussetzung: Windows 10/11 (x64). Kein Installer, keine Admin-Rechte nötig.
 - Lizenzhinweise: siehe THIRD-PARTY-NOTICES.txt. Der Quellcode steht unter der MIT-Lizenz.
 """

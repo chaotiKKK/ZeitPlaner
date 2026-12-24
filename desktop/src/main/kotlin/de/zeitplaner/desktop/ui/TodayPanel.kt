@@ -185,6 +185,13 @@ class TodayPanel(
                 val detail = buildString {
                     append(category?.icon ?: "").append(' ').append(category?.name ?: "")
                     append(" · ").append(tr("${task.estimatedMinutes} Min", "${task.estimatedMinutes} min"))
+                    if (task.steps.isNotEmpty()) {
+                        val doneSteps = task.steps.count { it.isDone }
+                        append(" · ").append(tr("Schritte $doneSteps/${task.steps.size}", "steps $doneSteps/${task.steps.size}"))
+                        if (!task.isOnceDone()) {
+                            task.steps.firstOrNull { !it.isDone }?.let { append(" · ").append(it.title) }
+                        }
+                    }
                 }
                 texts.add(mutedLabel(detail))
                 row.add(texts, BorderLayout.CENTER)

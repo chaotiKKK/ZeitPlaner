@@ -35,23 +35,23 @@ import javax.swing.border.EmptyBorder
 /** Main window with seven tabs, tray icon, task reminders, and glucose alarm dialogs. */
 class MainFrame(private val store: DesktopStore) : JFrame(baseTitle()) {
 
-    private val tabs = JTabbedPane().apply {
-        font = uiFont(13f, true)
-        border = EmptyBorder(8, 10, 8, 10)
-        background = BG_COLOR
-    }
-    private val todayPanel = TodayPanel(store) { index -> tabs.selectedIndex = index }
-    private val tasksPanel = TasksPanel(store)
-    private val plannerPanel = PlannerPanel(store)
-    private val routinesPanel = RoutinesPanel(store)
-    private val diabetesPanel = DiabetesPanel(store) { decision -> handleAlarmDecision(decision) }
-    private val documentsPanel = DocumentsPanel(store)
-    private val settingsPanel = SettingsPanel(store)
+    private lateinit var tabs: JTabbedPane
+    private lateinit var todayPanel: TodayPanel
+    private lateinit var tasksPanel: TasksPanel
+    private lateinit var plannerPanel: PlannerPanel
+    private lateinit var routinesPanel: RoutinesPanel
+    private lateinit var diabetesPanel: DiabetesPanel
+    private lateinit var documentsPanel: DocumentsPanel
+    private lateinit var settingsPanel: SettingsPanel
 
     private var trayIcon: TrayIcon? = null
     private var trayHintShown = false
     private var alarmDialogOpen = false
     private var reminderDialogOpen = false
+    private var activeReminderDialog: JDialog? = null
+    private var activeReminderTaskId: Long? = null
+    private var activeGlucoseDialog: JDialog? = null
+    private var activeGlucoseDecision: GlucoseAlarmDecision? = null
     private var refreshing = false
     private var lastDay: LocalDate = LocalDate.now()
     private val tickTimer = Timer(15_000) { tick() }
@@ -63,16 +63,7 @@ class MainFrame(private val store: DesktopStore) : JFrame(baseTitle()) {
         setLocationRelativeTo(null)
         iconImage = appIconImage(64)
 
-        tabs.addTab(tr("Heute", "Today"), todayPanel)
-        tabs.addTab(tr("Aufgaben", "Tasks"), tasksPanel)
-        tabs.addTab(tr("Planer", "Planner"), plannerPanel)
-        tabs.addTab(tr("Alltag", "Routines"), routinesPanel)
-        tabs.addTab(tr("Diabetes", "Diabetes"), diabetesPanel)
-        tabs.addTab(tr("Post", "Mail"), documentsPanel)
-        tabs.addTab(tr("Einstellungen", "Settings"), settingsPanel)
-        contentPane.background = BG_COLOR
-        contentPane.add(tabs, BorderLayout.CENTER)
-
+        buildTabs()
         setupTray()
         setupMenuBar()
 
@@ -87,6 +78,63 @@ class MainFrame(private val store: DesktopStore) : JFrame(baseTitle()) {
 
         refreshAll()
         tickTimer.start()
+    }
+
+    private fun buildTabs() {
+        tabs = JTabbedPane().apply {
+            font = uiFont(13f, true)
+            border = EmptyBorder(8, 10, 8, 10)
+            background = BG_COLOR
+        }
+        todayPanel = TodayPanel(store) { index -> tabs.selectedIndex = index }
+        tasksPanel = TasksPanel(store)
+        plannerPanel = PlannerPanel(store)
+        routinesPanel = RoutinesPanel(store)
+        diabetesPanel = DiabetesPanel(store) { decision -> handleAlarmDecision(decision) }
+        documentsPanel = DocumentsPanel(store)
+        settingsPanel = SettingsPanel(store) { dark -> applyTheme(dark) }
+        tabs.addTab(tr("Heute", "Today"), todayPanel)
+        tabs.addTab(tr("Aufgaben", "Tasks"), tasksPanel)
+        tabs.addTab(tr("Planer", "Planner"), plannerPanel)
+        tabs.addTab(tr("Alltag", "Routines"), routinesPanel)
+        tabs.addTab(tr("Diabetes", "Diabetes"), diabetesPanel)
+        tabs.addTab(tr("Post", "Mail"), documentsPanel)
+        tabs.addTab(tr("Einstellungen", "Settings"), settingsPanel)
+        contentPane.removeAll()
+        contentPane.background = BG_COLOR
+        contentPane.add(tabs, BorderLayout.CENTER)
+        contentPane.revalidate()
+        contentPane.repaint()
+    }
+
+    /** Switches FlatLaf light/dark, rebuilds all panels, and reopens modeless alert dialogs. */
+    private fun applyTheme(dark: Boolean) {
+        val selected = if (::tabs.isInitialized) tabs.selectedIndex else 6
+        val reminderTaskId = activeReminderTaskId
+        val glucoseDecision = activeGlucoseDecision
+        activeReminderDialog?.let { dialog ->
+            activeReminderDialog = null
+            activeReminderTaskId = null
+            reminderDialogOpen = false
+            dialog.dispose()
+        }
+        activeGlucoseDialog?.let { dialog ->
+            activeGlucoseDialog = null
+            activeGlucoseDecision = null
+            alarmDialogOpen = false
+            dialog.dispose()
+        }
+        applyLookAndFeel(dark)
+        buildTabs()
+        tabs.selectedIndex = selected.coerceIn(0, tabs.tabCount - 1)
+        setupMenuBar()
+        refreshAll()
+        if (glucoseDecision != null && glucoseDecision.shouldNotify) {
+            showGlucoseAlarmDialog(glucoseDecision)
+        }
+        if (reminderTaskId != null) {
+            store.data.tasks.firstOrNull { it.id == reminderTaskId && it.isReminderActive }?.let { showTaskReminderDialog(it) }
+        }
     }
 
     private fun setupMenuBar() {
@@ -116,7 +164,7 @@ class MainFrame(private val store: DesktopStore) : JFrame(baseTitle()) {
             exitItem.addActionListener { SwingUtilities.invokeLater { exitApp() } }
             popup.add(exitItem)
 
-            val icon = TrayIcon(appIconImage(64), "ZeitPlaner 1.4.1", popup)
+            val icon = TrayIcon(appIconImage(64), "ZeitPlaner 1.5.0", popup)
             icon.isImageAutoSize = true
             icon.addActionListener { SwingUtilities.invokeLater { showMainWindow() } }
             SystemTray.getSystemTray().add(icon)
@@ -306,9 +354,15 @@ class MainFrame(private val store: DesktopStore) : JFrame(baseTitle()) {
         })
         root.add(buttons, BorderLayout.SOUTH)
         dialog.contentPane = root
+        activeGlucoseDialog = dialog
+        activeGlucoseDecision = decision
         dialog.addWindowListener(object : WindowAdapter() {
             override fun windowClosed(e: WindowEvent?) {
-                alarmDialogOpen = false
+                if (activeGlucoseDialog === dialog) {
+                    activeGlucoseDialog = null
+                    activeGlucoseDecision = null
+                    alarmDialogOpen = false
+                }
             }
         })
         dialog.pack()
@@ -417,9 +471,15 @@ class MainFrame(private val store: DesktopStore) : JFrame(baseTitle()) {
         })
         root.add(buttons, BorderLayout.SOUTH)
         dialog.contentPane = root
+        activeReminderDialog = dialog
+        activeReminderTaskId = task.id
         dialog.addWindowListener(object : WindowAdapter() {
             override fun windowClosed(e: WindowEvent?) {
-                reminderDialogOpen = false
+                if (activeReminderDialog === dialog) {
+                    activeReminderDialog = null
+                    activeReminderTaskId = null
+                    reminderDialogOpen = false
+                }
             }
         })
         dialog.pack()
@@ -440,6 +500,6 @@ class MainFrame(private val store: DesktopStore) : JFrame(baseTitle()) {
         text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\n", "<br>")
 
     companion object {
-        fun baseTitle(): String = tr("ZeitPlaner 1.4.1 (Windows)", "ZeitPlaner 1.4.1 (Windows)")
+        fun baseTitle(): String = tr("ZeitPlaner 1.5.0 (Windows)", "ZeitPlaner 1.5.0 (Windows)")
     }
 }

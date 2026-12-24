@@ -215,7 +215,7 @@ class RoutinesPanel(private val store: DesktopStore) : JPanel(BorderLayout()) {
                 cursor = java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR)
                 preferredSize = Dimension(80, 62)
                 background = if (selected) PRIMARY else (if (date == today) PRIMARY_PASTEL else null)
-                foreground = if (selected) Color.WHITE else TEXT_PRIMARY
+                foreground = if (selected) ON_PRIMARY else TEXT_PRIMARY
                 isOpaque = selected || date == today
                 addActionListener {
                     selectedDate = date

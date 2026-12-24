@@ -1,5 +1,7 @@
 package de.zeitplaner.desktop.ui
 
+import com.formdev.flatlaf.FlatDarkLaf
+import com.formdev.flatlaf.FlatLightLaf
 import de.zeitplaner.app.domain.diabetes.DiabetesSettingsError
 import de.zeitplaner.app.domain.diabetes.GlucoseSource
 import de.zeitplaner.app.domain.diabetes.GlucoseStatus
@@ -77,27 +79,50 @@ fun tr(de: String, en: String): String = if (englishUi) en else de
 
 val uiLocale: Locale get() = if (englishUi) Locale.ENGLISH else Locale.GERMANY
 
-// Brand colors from the Android app.
-val PRIMARY = Color(0x00695C)
-val PRIMARY_DARK = Color(0x003B34)
-val PRIMARY_PASTEL = Color(0xB9F3EA)
-val BG_COLOR = Color(0xF3FAF7)
-val SURFACE = Color(0xFAFFFD)
-val SURFACE_VARIANT = Color(0xDCEFE8)
-val TEXT_PRIMARY = Color(0x0E1F1A)
-val TEXT_SECONDARY = Color(0x3B4F48)
-val OUTLINE = Color(0x5C756D)
-val ERROR_RED = Color(0x9E1B1B)
-val ERROR_BG = Color(0xFFDAD6)
-val GREEN_BG = Color(0xC8F2DC)
-val GREEN_FG = Color(0x0B3D24)
-val GREEN_ACCENT = Color(0x1E7A4C)
-val YELLOW_BG = Color(0xFFF0B8)
-val YELLOW_FG = Color(0x4E3A00)
-val YELLOW_ACCENT = Color(0x9A6B00)
-val RED_BG = Color(0xFFDAD6)
-val RED_FG = Color(0x6B1212)
-val RED_ACCENT = Color(0xB3261E)
+/** True while the dark palette is active. Rebuild UI components after changing it. */
+var darkUi: Boolean = false
+
+/** Applies FlatLaf light or dark together with the shared rounded component properties. */
+fun applyLookAndFeel(dark: Boolean) {
+    darkUi = dark
+    try {
+        if (dark) FlatDarkLaf.setup() else FlatLightLaf.setup()
+        UIManager.put("defaultFont", Font("Segoe UI", Font.PLAIN, 13))
+        UIManager.put("Component.arc", 10)
+        UIManager.put("Button.arc", 10)
+        UIManager.put("TextComponent.arc", 8)
+        UIManager.put("ProgressBar.arc", 8)
+        UIManager.put("TabbedPane.showTabSeparators", true)
+        UIManager.put("ScrollBar.width", 12)
+    } catch (error: Throwable) {
+        System.err.println("Look and feel could not be initialised: ${error.message}")
+    }
+}
+
+// Brand colors from the Android app (light and dark palettes).
+val PRIMARY: Color get() = if (darkUi) Color(0x7FD1C1) else Color(0x00695C)
+val PRIMARY_DARK: Color get() = if (darkUi) Color(0xB9F3EA) else Color(0x003B34)
+val PRIMARY_PASTEL: Color get() = if (darkUi) Color(0x005047) else Color(0xB9F3EA)
+val BG_COLOR: Color get() = if (darkUi) Color(0x071A16) else Color(0xF3FAF7)
+val SURFACE: Color get() = if (darkUi) Color(0x0B211C) else Color(0xFAFFFD)
+val SURFACE_VARIANT: Color get() = if (darkUi) Color(0x1F3A33) else Color(0xDCEFE8)
+val TEXT_PRIMARY: Color get() = if (darkUi) Color(0xE4F7F0) else Color(0x0E1F1A)
+val TEXT_SECONDARY: Color get() = if (darkUi) Color(0xB8D4CC) else Color(0x3B4F48)
+val OUTLINE: Color get() = if (darkUi) Color(0x829E96) else Color(0x5C756D)
+val ERROR_RED: Color get() = if (darkUi) Color(0xFFB4AB) else Color(0x9E1B1B)
+val ERROR_BG: Color get() = if (darkUi) Color(0x5C1A17) else Color(0xFFDAD6)
+val GREEN_BG: Color get() = if (darkUi) Color(0x1B4D36) else Color(0xC8F2DC)
+val GREEN_FG: Color get() = if (darkUi) Color(0xC8F2DC) else Color(0x0B3D24)
+val GREEN_ACCENT: Color get() = if (darkUi) Color(0xA8E6C1) else Color(0x1E7A4C)
+val YELLOW_BG: Color get() = if (darkUi) Color(0x4D3A0D) else Color(0xFFF0B8)
+val YELLOW_FG: Color get() = if (darkUi) Color(0xFFE39A) else Color(0x4E3A00)
+val YELLOW_ACCENT: Color get() = if (darkUi) Color(0xF0C24B) else Color(0x9A6B00)
+val RED_BG: Color get() = if (darkUi) Color(0x5C1A17) else Color(0xFFDAD6)
+val RED_FG: Color get() = if (darkUi) Color(0xFFDAD6) else Color(0x6B1212)
+val RED_ACCENT: Color get() = if (darkUi) Color(0xFFB4AB) else Color(0xB3261E)
+val ON_PRIMARY: Color get() = if (darkUi) Color(0x00332D) else Color.WHITE
+val ON_DANGER: Color get() = if (darkUi) Color(0x450A0A) else Color.WHITE
+val DIVIDER: Color get() = if (darkUi) Color(0x3E5A52) else Color(0xD7E8E2)
 
 fun uiFont(size: Float = 13f, bold: Boolean = false): Font {
     val base = UIManager.getFont("Label.font") ?: Font(Font.SANS_SERIF, Font.PLAIN, 13)
@@ -127,7 +152,7 @@ fun mutedLabel(text: String): JLabel = JLabel(text).apply {
 fun primaryButton(text: String, onClick: () -> Unit): JButton = JButton(text).apply {
     putClientProperty("JButton.buttonType", "roundRect")
     background = PRIMARY
-    foreground = Color.WHITE
+    foreground = ON_PRIMARY
     font = uiFont(13f, true)
     isFocusPainted = false
     border = EmptyBorder(8, 14, 8, 14)
@@ -147,7 +172,7 @@ fun secondaryButton(text: String, onClick: () -> Unit): JButton = JButton(text).
 fun dangerButton(text: String, onClick: () -> Unit): JButton = JButton(text).apply {
     putClientProperty("JButton.buttonType", "roundRect")
     background = RED_ACCENT
-    foreground = Color.WHITE
+    foreground = ON_DANGER
     font = uiFont(13f, true)
     isFocusPainted = false
     border = EmptyBorder(8, 12, 8, 12)
@@ -184,7 +209,7 @@ open class CardPanel(padding: Int = 16) : JPanel(BorderLayout()) {
         g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON)
         g2.color = SURFACE
         g2.fillRoundRect(0, 0, width - 1, height - 1, 16, 16)
-        g2.color = Color(0xD7E8E2)
+        g2.color = DIVIDER
         g2.drawRoundRect(0, 0, width - 1, height - 1, 16, 16)
         g2.dispose()
         super.paintComponent(g)
@@ -512,6 +537,9 @@ class SimpleTableModel(
 
 fun styleTable(table: JTable) {
     table.font = uiFont(13f)
+    table.background = SURFACE
+    table.foreground = TEXT_PRIMARY
+    table.gridColor = DIVIDER
     table.rowHeight = 30
     table.showHorizontalLines = false
     table.showVerticalLines = false
@@ -711,10 +739,11 @@ fun categoryErrorText(error: CategoryError): String = when (error) {
 
 fun taskErrorText(error: TaskError): String = when (error) {
     TaskError.EMPTY_NAME -> tr("Bitte einen Aufgabennamen eingeben.", "Please enter a task name.")
-    TaskError.INVALID_VALUES -> tr("Bitte Aufwand, Wiederholung und Zeitfenster prüfen.", "Please check effort, recurrence, and time window.")
+    TaskError.INVALID_VALUES -> tr("Bitte Aufwand, Wiederholung, Zeitfenster und Schritte prüfen (Dauer je 5–600 Min, max. 30 Schritte).", "Please check effort, recurrence, time window, and steps (5–600 min each, max. 30 steps).")
     TaskError.CATEGORY_MISSING -> tr("Bitte eine vorhandene Kategorie wählen.", "Please choose an existing category.")
     TaskError.INVALID_WEEK_LIST -> tr("KW-Liste ist ungültig. Beispiel: 10, 12–14 (nur 1–53).", "CW list is invalid. Example: 10, 12–14 (1–53 only).")
     TaskError.NOT_FOUND -> tr("Aufgabe nicht gefunden.", "Task not found.")
+    TaskError.DEPENDENCY_CYCLE -> tr("Diese Voraussetzung würde einen Kreis erzeugen. Bitte eine andere Auswahl treffen.", "This prerequisite would create a cycle. Please choose a different selection.")
 }
 
 fun routineErrorText(error: RoutineError): String = when (error) {

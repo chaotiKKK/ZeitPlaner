@@ -54,7 +54,7 @@ Third-party libraries (not exhaustive, see Gradle dependency declarations)
 No third-party icon fonts, stock artwork or copyrighted characters are
 bundled with ZeitPlaner.
 
-Desktop version (Windows package, dist/ZeitPlaner-v1.4.1-windows-x64.zip)
+Desktop version (Windows package, dist/ZeitPlaner-v1.5.0-windows-x64.zip)
 -----------------------------------------------------------------------------
 - FlatLaf (com.formdev:flatlaf 3.5.4) – Apache License 2.0.
 - kotlinx.serialization (JSON) – Apache License 2.0.

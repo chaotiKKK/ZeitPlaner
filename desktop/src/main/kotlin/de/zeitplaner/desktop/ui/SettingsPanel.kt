@@ -3,7 +3,6 @@ package de.zeitplaner.desktop.ui
 import de.zeitplaner.desktop.data.CategoryError
 import de.zeitplaner.desktop.data.DesktopStore
 import de.zeitplaner.desktop.model.DCategory
-import de.zeitplaner.desktop.model.DSettings
 import java.awt.BorderLayout
 import java.awt.Color
 import java.awt.Desktop
@@ -27,7 +26,10 @@ import javax.swing.event.DocumentListener
 import kotlin.math.roundToInt
 
 /** Settings: categories, quiet hours, data folder/backup and info about the Windows version. */
-class SettingsPanel(private val store: DesktopStore) : JPanel(BorderLayout()) {
+class SettingsPanel(
+    private val store: DesktopStore,
+    private val onThemeChange: (Boolean) -> Unit = {},
+) : JPanel(BorderLayout()) {
 
     private val columns = listOf(
         tr("Kategorie", "Category"),
@@ -43,6 +45,8 @@ class SettingsPanel(private val store: DesktopStore) : JPanel(BorderLayout()) {
     private val quietStart = TimeField(22 * 60)
     private val quietEnd = TimeField(7 * 60)
     private val quietStatus = mutedLabel(" ")
+    private val darkModeBox = checkBox(tr("Dunkelmodus aktivieren", "Enable dark mode"))
+    private val appearanceStatus = mutedLabel(" ")
     private val dataPathLabel = bodyLabel("")
     private val backupStatus = mutedLabel(" ")
     private val wrapper = vBox()
@@ -51,7 +55,7 @@ class SettingsPanel(private val store: DesktopStore) : JPanel(BorderLayout()) {
         background = BG_COLOR
         val page = pagePanel(
             tr("Einstellungen", "Settings"),
-            tr("Kategorien, Ruhezeiten, lokale Daten und Hinweise zur Windows-Version.", "Categories, quiet hours, local data, and notes about the Windows version."),
+            tr("Kategorien, Darstellung, Ruhezeiten, lokale Daten und Hinweise zur Windows-Version.", "Categories, appearance, quiet hours, local data, and notes about the Windows version."),
         )
         wrapper.border = EmptyBorder(0, 0, 16, 0)
 
@@ -136,6 +140,33 @@ class SettingsPanel(private val store: DesktopStore) : JPanel(BorderLayout()) {
         wrapper.add(quietCard)
         wrapper.add(Box.createVerticalStrut(12))
 
+        // Appearance card
+        val appearanceCard = CardPanel(14)
+        val appearanceInner = vBox()
+        appearanceInner.add(headingLabel(tr("Darstellung", "Appearance")))
+        appearanceInner.add(Box.createVerticalStrut(8))
+        appearanceInner.add(darkModeBox)
+        appearanceInner.add(Box.createVerticalStrut(4))
+        appearanceInner.add(
+            mutedLabel(
+                tr(
+                    "Dunkle Oberfläche für alle Bereiche der Windows-App. Die Einstellung wird in der lokalen JSON-Datei gespeichert und beim nächsten Start wieder angewendet.",
+                    "Dark interface for all areas of the Windows app. The setting is stored in the local JSON file and applied again on the next start.",
+                ),
+            ),
+        )
+        appearanceInner.add(Box.createVerticalStrut(8))
+        appearanceInner.add(
+            hBox(
+                10,
+                primaryButton(tr("Darstellung speichern", "Save appearance")) { saveAppearance() },
+                appearanceStatus,
+            ),
+        )
+        appearanceCard.add(appearanceInner, BorderLayout.NORTH)
+        wrapper.add(appearanceCard)
+        wrapper.add(Box.createVerticalStrut(12))
+
         // Data card
         val dataCard = CardPanel(14)
         val dataInner = vBox()
@@ -173,18 +204,18 @@ class SettingsPanel(private val store: DesktopStore) : JPanel(BorderLayout()) {
         aboutInner.add(Box.createVerticalStrut(6))
         val aboutText = JTextArea(
             tr(
-                "ZeitPlaner 1.4.1 für Windows – lokale Zeit- und Selbstmanagement-App.\n\n" +
-                    "Enthalten: Heute-Übersicht, Aufgaben mit Wiederholung, Filtern und Erinnerungen (nur solange ZeitPlaner läuft oder im Infobereich bleibt), " +
+                "ZeitPlaner 1.5.0 für Windows – lokale Zeit- und Selbstmanagement-App.\n\n" +
+                    "Enthalten: Heute-Übersicht, Aufgaben mit Wiederholung, Filtern, Erinnerungen (nur solange ZeitPlaner läuft oder im Infobereich bleibt), Aufgabenschritten und Abhängigkeiten, " +
                     "Jahresplaner, Planen Modus A/B, Alltag/Routinen mit Check-ins, Diabetes-Tagebuch mit manueller Eingabe, CSV-Import/-Export, Auswertung und Schwellenwert-Alarmen, " +
-                    "Post/Dokumente mit Fälligkeiten und lokaler Dateiverknüpfung, Kategorien, Ruhezeiten und JSON-Sicherung.\n\n" +
-                    "Nur in der Android-App enthalten: Aufgabenschritte, Aufgaben-Abhängigkeiten, Dunkelmodus, Health-Connect-Anbindung, Kamera-Scan und OCR, Standort-Geofence, Sprachsteuerung, Vollbild-/Overlay-Erinnerungen und Sprachansage (TTS). " +
+                    "Post/Dokumente mit Fälligkeiten und lokaler Dateiverknüpfung, Kategorien, Ruhezeiten, Dunkelmodus und JSON-Sicherung.\n\n" +
+                    "Nur in der Android-App enthalten: Health-Connect-Anbindung, Kamera-Scan und OCR, Standort-Geofence, Sprachsteuerung, Vollbild-/Overlay-Erinnerungen und Sprachansage (TTS). " +
                     "Die Windows-Version ist kein Medizinprodukt und kein zugelassenes CGM-Alarmsystem.\n\n" +
                     "Lizenz: MIT (Code). Verwendete Bibliotheken: Kotlin, kotlinx.serialization (Apache 2.0), FlatLaf (Apache 2.0), OpenJDK-Laufzeit (GPLv2 mit Classpath Exception).",
-                "ZeitPlaner 1.4.1 for Windows – local time and self-management app.\n\n" +
-                    "Included: Today overview, tasks with recurrence, filters, and reminders (only while ZeitPlaner is running or stays in the notification area), " +
+                "ZeitPlaner 1.5.0 for Windows – local time and self-management app.\n\n" +
+                    "Included: Today overview, tasks with recurrence, filters, reminders (only while ZeitPlaner is running or stays in the notification area), task steps, and dependencies, " +
                     "year planner, planning Mode A/B, routines with check-ins, diabetes diary with manual entry, CSV import/export, evaluation, and threshold alarms, " +
-                    "mail/documents with due dates and local file links, categories, quiet hours, and JSON backup.\n\n" +
-                    "Android app only: task substeps, task dependencies, dark mode, Health Connect integration, camera scan and OCR, location geofence, voice control, full-screen/overlay reminders, and voice output (TTS). " +
+                    "mail/documents with due dates and local file links, categories, quiet hours, dark mode, and JSON backup.\n\n" +
+                    "Android app only: Health Connect integration, camera scan and OCR, location geofence, voice control, full-screen/overlay reminders, and voice output (TTS). " +
                     "The Windows version is not a medical device and not an approved CGM alarm system.\n\n" +
                     "License: MIT (code). Libraries used: Kotlin, kotlinx.serialization (Apache 2.0), FlatLaf (Apache 2.0), OpenJDK runtime (GPLv2 with Classpath Exception).",
             ),
@@ -248,15 +279,20 @@ class SettingsPanel(private val store: DesktopStore) : JPanel(BorderLayout()) {
         }
         val current = store.data.settings
         store.saveAppSettings(
-            DSettings(
+            current.copy(
                 quietHoursEnabled = quietBox.isSelected,
                 quietStartMinute = start,
                 quietEndMinute = end,
-                defaultMaxEscalation = current.defaultMaxEscalation,
-                ttsEnabled = current.ttsEnabled,
             ),
         )
         quietStatus.text = tr("Gespeichert.", "Saved.")
+    }
+
+    private fun saveAppearance() {
+        val dark = darkModeBox.isSelected
+        store.saveAppSettings(store.data.settings.copy(darkMode = dark))
+        appearanceStatus.text = tr("Gespeichert.", "Saved.")
+        onThemeChange(dark)
     }
 
     private fun openDataFolder() {
@@ -302,6 +338,8 @@ class SettingsPanel(private val store: DesktopStore) : JPanel(BorderLayout()) {
         } else {
             backupStatus.text = tr("Sicherung importiert: ${file.name}", "Backup imported: ${file.name}")
             infoDialog(this, tr("Sicherung wurde importiert.", "Backup was imported."), tr("Sicherung", "Backup"))
+            val importedDark = store.data.settings.darkMode
+            if (importedDark != darkUi) onThemeChange(importedDark)
         }
     }
 
@@ -330,6 +368,7 @@ class SettingsPanel(private val store: DesktopStore) : JPanel(BorderLayout()) {
         quietBox.isSelected = settings.quietHoursEnabled
         quietStart.minutesOfDay = settings.quietStartMinute
         quietEnd.minutesOfDay = settings.quietEndMinute
+        darkModeBox.isSelected = settings.darkMode
         wrapper.revalidate()
         wrapper.repaint()
     }

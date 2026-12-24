@@ -18,6 +18,7 @@ import de.zeitplaner.desktop.model.DDocument
 import de.zeitplaner.desktop.model.DRoutine
 import de.zeitplaner.desktop.model.DSettings
 import de.zeitplaner.desktop.model.DTask
+import de.zeitplaner.desktop.model.DTaskStep
 import de.zeitplaner.desktop.model.toDomain
 import de.zeitplaner.desktop.model.toSpec
 import org.junit.Assert.assertEquals
@@ -72,6 +73,8 @@ class DesktopStoreTest {
         estimatedMinutes: Int = 30,
         priority: Priority = Priority.MEDIUM,
         anchor: LocalDate = day,
+        steps: List<DTaskStep> = emptyList(),
+        dependsOnTaskIds: List<Long> = emptyList(),
     ): DTask = DTask(
         name = name,
         categoryId = categoryId,
@@ -85,6 +88,8 @@ class DesktopStoreTest {
         reminderEnabled = reminderEnabled,
         reminderAt = reminderAt,
         reminderTimeMinute = reminderTimeMinute,
+        steps = steps,
+        dependsOnTaskIds = dependsOnTaskIds,
     )
 
     @Test
@@ -518,5 +523,201 @@ class DesktopStoreTest {
         assertTrue(store.exportBackup(valid))
         assertNull(store.importBackup(valid))
         assertEquals(1, store.data.readings.size)
+    }
+
+    @Test
+    fun taskStepsValidationCompletionReopenAndDuplicate() {
+        val now = millis(day, 10)
+        val id = addTask(
+            newTask(
+                name = "Umzug",
+                recurrence = RecurrenceType.ONCE,
+                reminderEnabled = true,
+                reminderAt = now + 3_600_000L,
+                steps = listOf(
+                    DTaskStep(title = "  Kisten packen  ", estimatedMinutes = 45),
+                    DTaskStep(title = "Transporter", estimatedMinutes = 30),
+                    DTaskStep(title = "Einräumen", estimatedMinutes = 60),
+                ),
+            ),
+        )
+        val saved = store.data.tasks.single { it.id == id }
+        assertEquals(listOf("Kisten packen", "Transporter", "Einräumen"), saved.steps.map { it.title })
+        assertEquals(listOf(0, 1, 2), saved.steps.map { it.sortOrder })
+        assertEquals(listOf(1L, 2L, 3L), saved.steps.map { it.id })
+        assertEquals(TaskError.INVALID_VALUES, store.saveTask(newTask(name = "Leer", steps = listOf(DTaskStep(title = " ")))))
+        assertEquals(TaskError.INVALID_VALUES, store.saveTask(newTask(name = "Kurz", steps = listOf(DTaskStep(title = "X", estimatedMinutes = 4)))))
+        assertEquals(
+            TaskError.INVALID_VALUES,
+            store.saveTask(newTask(name = "Viele", steps = List(31) { DTaskStep(title = "S$it", estimatedMinutes = 5) })),
+        )
+
+        assertFalse(store.completeNextStep(id, now))
+        var task = store.data.tasks.single { it.id == id }
+        assertTrue(task.steps[0].isDone)
+        assertEquals(now, task.steps[0].doneAt)
+        assertFalse(task.steps[1].isDone)
+        assertFalse(task.isCompleted)
+
+        assertFalse(store.completeNextStep(id, now + 1_000))
+        task = store.data.tasks.single { it.id == id }
+        assertEquals(2, task.steps.count { it.isDone })
+        assertTrue(store.completeNextStep(id, now + 2_000))
+        task = store.data.tasks.single { it.id == id }
+        assertTrue(task.isCompleted)
+        assertTrue(task.steps.all { it.isDone })
+        assertFalse(task.reminderEnabled)
+        assertNull(task.reminderAt)
+        assertFalse(store.completeNextStep(id, now + 3_000))
+
+        // Reopening resets the steps.
+        store.setTaskCompleted(id, false, now + 4_000)
+        task = store.data.tasks.single { it.id == id }
+        assertFalse(task.isCompleted)
+        assertTrue(task.steps.none { it.isDone || it.doneAt != null })
+
+        // Duplicating a partially completed task creates open steps.
+        store.completeNextStep(id, now + 5_000)
+        val copyId = store.duplicateTask(id, now + 6_000)
+        assertNotNull(copyId)
+        val copy = store.data.tasks.single { it.id == copyId }
+        assertEquals("Umzug (Kopie)", copy.name)
+        assertEquals(3, copy.steps.size)
+        assertTrue(copy.steps.none { it.isDone || it.doneAt != null })
+        assertEquals(saved.steps.map { it.title }, copy.steps.map { it.title })
+
+        // Recurring tasks restart their steps for the next occurrence.
+        val recurringId = addTask(
+            newTask(
+                name = "Wöchentliche Wartung",
+                recurrence = RecurrenceType.WEEKLY,
+                reminderEnabled = true,
+                reminderAt = millis(day, 9),
+                reminderTimeMinute = 9 * 60,
+                steps = listOf(
+                    DTaskStep(title = "Prüfen", estimatedMinutes = 10),
+                    DTaskStep(title = "Dokumentieren", estimatedMinutes = 15),
+                ),
+            ),
+        )
+        assertFalse(store.completeNextStep(recurringId, millis(day, 10)))
+        assertTrue(store.completeNextStep(recurringId, millis(day, 10)))
+        val recurring = store.data.tasks.single { it.id == recurringId }
+        assertFalse(recurring.isCompleted)
+        assertEquals(millis(day, 10), recurring.lastCompletedAt)
+        assertTrue(recurring.steps.none { it.isDone })
+        assertEquals(millis(day.plusWeeks(1), 9), recurring.reminderAt)
+    }
+
+    @Test
+    fun taskDependencyValidationCyclesAndCleanup() {
+        val aId = addTask(newTask(name = "A"))
+        val bId = addTask(newTask(name = "B", dependsOnTaskIds = listOf(aId, 999L)))
+        var b = store.data.tasks.single { it.id == bId }
+        assertEquals(listOf(aId), b.dependsOnTaskIds)
+
+        // Direct cycle, self-dependency and longer cycle are rejected without changing stored data.
+        assertEquals(
+            TaskError.DEPENDENCY_CYCLE,
+            store.saveTask(store.data.tasks.single { it.id == aId }.copy(dependsOnTaskIds = listOf(aId))),
+        )
+        assertEquals(
+            TaskError.DEPENDENCY_CYCLE,
+            store.saveTask(store.data.tasks.single { it.id == aId }.copy(dependsOnTaskIds = listOf(bId))),
+        )
+        assertTrue(store.data.tasks.single { it.id == aId }.dependsOnTaskIds.isEmpty())
+        val cId = addTask(newTask(name = "C", dependsOnTaskIds = listOf(bId)))
+        assertEquals(
+            TaskError.DEPENDENCY_CYCLE,
+            store.saveTask(store.data.tasks.single { it.id == aId }.copy(dependsOnTaskIds = listOf(cId))),
+        )
+        assertTrue(store.data.tasks.single { it.id == aId }.dependsOnTaskIds.isEmpty())
+
+        // Duplicating a dependent task keeps valid prerequisites.
+        val copyId = store.duplicateTask(bId)
+        assertNotNull(copyId)
+        assertEquals(listOf(aId), store.data.tasks.single { it.id == copyId }.dependsOnTaskIds)
+
+        // Deleting a prerequisite removes it from all dependent tasks.
+        store.deleteTask(aId)
+        assertTrue(store.data.tasks.none { it.id == aId })
+        assertTrue(store.data.tasks.none { aId in it.dependsOnTaskIds })
+        b = store.data.tasks.single { it.id == bId }
+        assertTrue(b.dependsOnTaskIds.isEmpty())
+    }
+
+    @Test
+    fun taskDependenciesGateRemindersAndTriggerDependents() {
+        val now = millis(day, 10)
+        val prerequisiteId = addTask(newTask(name = "Voraussetzung"))
+        val dependentId = addTask(
+            newTask(
+                name = "Abhängig",
+                reminderEnabled = true,
+                reminderAt = now,
+                reminderTimeMinute = 10 * 60,
+                dependsOnTaskIds = listOf(prerequisiteId),
+            ),
+        )
+        val dependent = store.data.tasks.single { it.id == dependentId }
+        assertFalse(store.isDependencySatisfied(dependent))
+        assertEquals(listOf(dependentId), store.dueTaskReminders(now).map { it.id })
+        assertNull(store.fireTaskReminder(dependentId, now))
+        val waiting = store.data.tasks.single { it.id == dependentId }
+        assertFalse(waiting.isReminderActive)
+        assertEquals(now + DesktopStore.DEPENDENCY_RETRY_MILLIS, waiting.reminderAt)
+
+        // Completing the prerequisite moves the pending reminder to now.
+        store.completeTask(prerequisiteId, now + 60_000)
+        val triggered = store.data.tasks.single { it.id == dependentId }
+        assertTrue(store.isDependencySatisfied(triggered))
+        assertEquals(now + 60_000, triggered.reminderAt)
+        assertNotNull(store.fireTaskReminder(dependentId, now + 60_000))
+        assertTrue(store.data.tasks.single { it.id == dependentId }.isReminderActive)
+
+        // A recurring prerequisite also satisfies after its first completion.
+        val recurringId = addTask(
+            newTask(name = "Wiederkehrend", recurrence = RecurrenceType.WEEKLY, anchor = day),
+        )
+        val dependent2Id = addTask(
+            newTask(
+                name = "Abhängig 2",
+                reminderEnabled = true,
+                reminderAt = now + 3_600_000L,
+                dependsOnTaskIds = listOf(recurringId),
+            ),
+        )
+        assertFalse(store.isDependencySatisfied(store.data.tasks.single { it.id == dependent2Id }))
+        store.completeTask(recurringId, now)
+        assertTrue(store.isDependencySatisfied(store.data.tasks.single { it.id == dependent2Id }))
+        assertEquals(now, store.data.tasks.single { it.id == dependent2Id }.reminderAt)
+    }
+
+    @Test
+    fun darkModeSettingPersistsAndLegacyJsonKeepsDefaults() {
+        assertFalse(store.data.settings.darkMode)
+        store.saveAppSettings(store.data.settings.copy(darkMode = true))
+        assertTrue(store.data.settings.darkMode)
+
+        val reloaded = DesktopStore(store.dataFile).apply { load() }
+        assertTrue(reloaded.data.settings.darkMode)
+
+        val backup = temp.newFile("dark-backup.json").toPath()
+        assertTrue(store.exportBackup(backup))
+        store.saveAppSettings(store.data.settings.copy(darkMode = false))
+        assertNull(store.importBackup(backup))
+        assertTrue(store.data.settings.darkMode)
+
+        // Data files from before steps, dependencies and dark mode load with safe defaults.
+        val legacyFile = temp.newFile("legacy.json").toPath()
+        Files.writeString(
+            legacyFile,
+            """{"schemaVersion":1,"tasks":[{"id":1,"name":"Alt","categoryId":1}],"settings":{"quietHoursEnabled":true,"quietStartMinute":1320,"quietEndMinute":420,"defaultMaxEscalation":3,"ttsEnabled":true}}""",
+        )
+        val legacy = DesktopStore(legacyFile).apply { load() }
+        val legacyTask = legacy.data.tasks.single()
+        assertTrue(legacyTask.steps.isEmpty())
+        assertTrue(legacyTask.dependsOnTaskIds.isEmpty())
+        assertFalse(legacy.data.settings.darkMode)
     }
 }

@@ -20,6 +20,7 @@ import de.zeitplaner.app.domain.planner.PlanningEngine
 import de.zeitplaner.app.domain.planner.RecurrenceCalculator
 import de.zeitplaner.app.domain.planner.WeekRef
 import de.zeitplaner.app.domain.planner.WeekSpan
+import de.zeitplaner.app.domain.reminder.DependencyRules
 import de.zeitplaner.app.domain.reminder.EscalationPolicy
 import de.zeitplaner.app.domain.reminder.QuietHours
 import de.zeitplaner.app.domain.rhythm.RhythmCalculator
@@ -33,6 +34,7 @@ import de.zeitplaner.desktop.model.DReading
 import de.zeitplaner.desktop.model.DRoutine
 import de.zeitplaner.desktop.model.DSettings
 import de.zeitplaner.desktop.model.DTask
+import de.zeitplaner.desktop.model.DTaskStep
 import de.zeitplaner.desktop.model.DesktopData
 import de.zeitplaner.desktop.model.DGlucoseSettings
 import de.zeitplaner.desktop.model.isOnceDone
@@ -58,7 +60,7 @@ import kotlin.math.roundToInt
 
 enum class CategoryError { EMPTY_NAME, INVALID_VALUES, NOT_FOUND, CANNOT_DELETE_DEFAULT, CATEGORY_IN_USE }
 
-enum class TaskError { EMPTY_NAME, INVALID_VALUES, CATEGORY_MISSING, INVALID_WEEK_LIST, NOT_FOUND }
+enum class TaskError { EMPTY_NAME, INVALID_VALUES, CATEGORY_MISSING, INVALID_WEEK_LIST, NOT_FOUND, DEPENDENCY_CYCLE }
 
 enum class RoutineError { EMPTY_NAME, INVALID_DAYS, INVALID_VALUES, NOT_FOUND }
 
@@ -239,11 +241,43 @@ class DesktopStore(val dataFile: Path = defaultDataFile()) {
         if (task.weekdaysOnly && task.weekendOnly) return TaskError.INVALID_VALUES
         if (task.allowedWeeks.any { it !in 1..53 }) return TaskError.INVALID_WEEK_LIST
         if (task.recurrenceNWeeks !in 1..12) return TaskError.INVALID_VALUES
+        if (task.steps.size > MAX_STEPS) return TaskError.INVALID_VALUES
+        val usedStepIds = mutableSetOf<Long>()
+        var nextStepId = task.steps.maxOfOrNull { it.id }?.coerceAtLeast(0L) ?: 0L
+        val cleanSteps = task.steps.mapIndexed { index, step ->
+            val stepTitle = step.title.trim()
+            if (stepTitle.isEmpty() || step.estimatedMinutes !in 5..600) return TaskError.INVALID_VALUES
+            val stepId = if (step.id > 0L && step.id !in usedStepIds) {
+                step.id
+            } else {
+                do {
+                    nextStepId++
+                } while (nextStepId in usedStepIds)
+                nextStepId
+            }
+            usedStepIds += stepId
+            step.copy(
+                id = stepId,
+                title = stepTitle.take(140),
+                sortOrder = index,
+                doneAt = if (step.isDone) step.doneAt ?: task.lastCompletedAt else null,
+            )
+        }
 
         val existing = if (task.id != 0L) {
             data.tasks.firstOrNull { it.id == task.id } ?: return TaskError.NOT_FOUND
         } else {
             null
+        }
+        val taskId = existing?.id ?: nextId()
+        val existingIds = data.tasks.mapTo(mutableSetOf()) { it.id }
+        val requestedDependencies = task.dependsOnTaskIds.distinct()
+        if (task.id != 0L && task.id in requestedDependencies) return TaskError.DEPENDENCY_CYCLE
+        val cleanDependencies = requestedDependencies
+            .filter { it != taskId && it in existingIds }
+        val dependencyGraph = data.tasks.associate { it.id to it.dependsOnTaskIds }
+        if (DependencyRules.wouldCreateCycle(taskId, cleanDependencies, dependencyGraph)) {
+            return TaskError.DEPENDENCY_CYCLE
         }
         val onceCompleted = task.recurrence == RecurrenceType.ONCE && task.isCompleted
         val channels = ReminderChannels.normalize(task.channels)
@@ -260,7 +294,7 @@ class DesktopStore(val dataFile: Path = defaultDataFile()) {
         val windowEnd = task.timeWindowEndMinute?.coerceIn(0, 1439)
         val completeWindow = windowStart != null && windowEnd != null
         val clean = task.copy(
-            id = existing?.id ?: nextId(),
+            id = taskId,
             name = cleanName.take(140),
             description = task.description.trim().take(2000),
             recurrenceNWeeks = task.recurrenceNWeeks.coerceIn(1, 12),
@@ -285,6 +319,8 @@ class DesktopStore(val dataFile: Path = defaultDataFile()) {
             } else {
                 task.lastCompletedAt
             },
+            steps = cleanSteps,
+            dependsOnTaskIds = cleanDependencies,
         )
         update(
             data.copy(
@@ -296,7 +332,13 @@ class DesktopStore(val dataFile: Path = defaultDataFile()) {
 
     fun deleteTask(taskId: Long) {
         if (data.tasks.none { it.id == taskId }) return
-        val remaining = data.tasks.filterNot { it.id == taskId }
+        val remaining = data.tasks.filterNot { it.id == taskId }.map { task ->
+            if (taskId in task.dependsOnTaskIds) {
+                task.copy(dependsOnTaskIds = task.dependsOnTaskIds.filterNot { it == taskId })
+            } else {
+                task
+            }
+        }
         val plans = data.plans.mapNotNull { plan ->
             if (plan.taskIds.any { it == taskId }) {
                 val ids = plan.taskIds.filterNot { it == taskId }
@@ -317,6 +359,36 @@ class DesktopStore(val dataFile: Path = defaultDataFile()) {
         lastCompletedAt = now,
     )
 
+    /** Clears step progress for a new occurrence or a reopened task. */
+    private fun resetSteps(task: DTask): List<DTaskStep> =
+        task.steps.map { it.copy(isDone = false, doneAt = null) }
+
+    /** Moves pending reminders of newly unblocked tasks to now. */
+    private fun triggerDependents(completedTaskId: Long, now: Long, tasks: List<DTask>): List<DTask> {
+        val specs = tasks.associate { it.id to it.toSpec() }
+        return tasks.map { candidate ->
+            if (candidate.id == completedTaskId || completedTaskId !in candidate.dependsOnTaskIds) return@map candidate
+            if (candidate.isOnceDone() || !candidate.reminderEnabled || candidate.channels == 0) return@map candidate
+            val reminderAt = candidate.reminderAt ?: return@map candidate
+            if (candidate.isReminderActive || reminderAt <= now) return@map candidate
+            if (!DependencyRules.isSatisfied(candidate.dependsOnTaskIds, specs)) return@map candidate
+            candidate.copy(reminderAt = now)
+        }
+    }
+
+    /** True when all prerequisites are done or no longer exist. */
+    fun isDependencySatisfied(task: DTask): Boolean {
+        if (task.dependsOnTaskIds.isEmpty()) return true
+        val specs = data.tasks.associate { it.id to it.toSpec() }
+        return DependencyRules.isSatisfied(task.dependsOnTaskIds, specs)
+    }
+
+    /** Precomputes dependency satisfaction for all tasks in one pass (used by the task list). */
+    fun dependencySatisfaction(): Map<Long, Boolean> {
+        val specs = data.tasks.associate { it.id to it.toSpec() }
+        return data.tasks.associate { it.id to DependencyRules.isSatisfied(it.dependsOnTaskIds, specs) }
+    }
+
     /** Marks a one-time task as done or open again. Recurring tasks use [completeTask]. */
     fun setTaskCompleted(taskId: Long, completed: Boolean, now: Long = System.currentTimeMillis()) {
         val task = data.tasks.firstOrNull { it.id == taskId } ?: return
@@ -325,9 +397,16 @@ class DesktopStore(val dataFile: Path = defaultDataFile()) {
         val updated = if (completed) {
             completeOnce(task, now)
         } else {
-            task.copy(isCompleted = false, isReminderActive = false, reminderAt = null, escalationLevel = 0)
+            task.copy(
+                isCompleted = false,
+                isReminderActive = false,
+                reminderAt = null,
+                escalationLevel = 0,
+                steps = resetSteps(task),
+            )
         }
-        update(data.copy(tasks = data.tasks.map { if (it.id == taskId) updated else it }))
+        val tasks = data.tasks.map { if (it.id == taskId) updated else it }
+        update(data.copy(tasks = if (completed) triggerDependents(taskId, now, tasks) else tasks))
     }
 
     /** Quick completion: closes one-time tasks and rolls recurring tasks to their next occurrence. */
@@ -339,7 +418,32 @@ class DesktopStore(val dataFile: Path = defaultDataFile()) {
         } else {
             completeRecurring(task, now)
         }
-        update(data.copy(tasks = data.tasks.map { if (it.id == taskId) updated else it }))
+        val tasks = data.tasks.map { if (it.id == taskId) updated else it }
+        update(data.copy(tasks = triggerDependents(taskId, now, tasks)))
+    }
+
+    /** Marks the next open step; the last step completes the task. Returns true if the task completed. */
+    fun completeNextStep(taskId: Long, now: Long = System.currentTimeMillis()): Boolean {
+        val task = data.tasks.firstOrNull { it.id == taskId } ?: return false
+        if (task.isOnceDone() || task.steps.isEmpty()) return false
+        val nextIndex = task.steps.indexOfFirst { !it.isDone }
+        if (nextIndex < 0) return false
+        val updatedSteps = task.steps.mapIndexed { index, step ->
+            if (index == nextIndex) step.copy(isDone = true, doneAt = now) else step
+        }
+        if (updatedSteps.any { !it.isDone }) {
+            update(data.copy(tasks = data.tasks.map { if (it.id == taskId) it.copy(steps = updatedSteps) else it }))
+            return false
+        }
+        val withSteps = task.copy(steps = updatedSteps)
+        val completed = if (withSteps.recurrence == RecurrenceType.ONCE) {
+            completeOnce(withSteps, now)
+        } else {
+            completeRecurring(withSteps, now)
+        }
+        val tasks = data.tasks.map { if (it.id == taskId) completed else it }
+        update(data.copy(tasks = triggerDependents(taskId, now, tasks)))
+        return true
     }
 
     private fun completeRecurring(task: DTask, now: Long): DTask {
@@ -364,6 +468,7 @@ class DesktopStore(val dataFile: Path = defaultDataFile()) {
             escalationLevel = 0,
             lastCompletedAt = now,
             reminderEnabled = remindersWanted,
+            steps = resetSteps(task),
         )
     }
 
@@ -385,6 +490,7 @@ class DesktopStore(val dataFile: Path = defaultDataFile()) {
                 .atZone(zone).toInstant().toEpochMilli()
             reminderTimeMinute = minute
         }
+        val existingIds = data.tasks.map { it.id }.toSet()
         val copy = task.copy(
             id = nextId(),
             name = TaskRules.duplicateName(task.name),
@@ -397,6 +503,10 @@ class DesktopStore(val dataFile: Path = defaultDataFile()) {
             escalationLevel = 0,
             isCompleted = false,
             lastCompletedAt = null,
+            steps = task.steps.mapIndexed { index, step ->
+                step.copy(id = index + 1L, sortOrder = index, isDone = false, doneAt = null)
+            },
+            dependsOnTaskIds = task.dependsOnTaskIds.filter { it in existingIds }.distinct(),
         )
         update(data.copy(tasks = data.tasks + copy))
         return copy.id
@@ -483,6 +593,12 @@ class DesktopStore(val dataFile: Path = defaultDataFile()) {
         if (task.isOnceDone() || !task.reminderEnabled) return null
         val reminderAt = task.reminderAt ?: return null
         if (task.isReminderActive || reminderAt > now) return null
+        if (!isDependencySatisfied(task)) {
+            val retryAt = now + DEPENDENCY_RETRY_MILLIS
+            val waiting = task.copy(reminderAt = retryAt)
+            update(data.copy(tasks = data.tasks.map { if (it.id == taskId) waiting else it }))
+            return null
+        }
         val updated = task.copy(reminderAt = null, isReminderActive = true)
         update(data.copy(tasks = data.tasks.map { if (it.id == taskId) updated else it }))
         return updated
@@ -873,6 +989,9 @@ class DesktopStore(val dataFile: Path = defaultDataFile()) {
     }
 
     companion object {
+        const val MAX_STEPS = 30
+        const val DEPENDENCY_RETRY_MILLIS = 15 * 60_000L
+
         fun defaultCategories(): List<DCategory> = DefaultCategories.ALL.map {
             DCategory(
                 id = it.id,

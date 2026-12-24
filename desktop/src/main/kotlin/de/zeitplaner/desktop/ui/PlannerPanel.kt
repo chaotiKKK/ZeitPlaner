@@ -735,7 +735,7 @@ private class PlanenView(
         modeButtons.forEach { (entry, button) ->
             val selected = entry == mode
             button.background = if (selected) PRIMARY else null
-            button.foreground = if (selected) Color.WHITE else (javax.swing.UIManager.getColor("Button.foreground") ?: TEXT_PRIMARY)
+            button.foreground = if (selected) ON_PRIMARY else (javax.swing.UIManager.getColor("Button.foreground") ?: TEXT_PRIMARY)
             button.isOpaque = selected
             button.putClientProperty("JButton.buttonType", if (selected) "roundRect" else "outlined")
         }

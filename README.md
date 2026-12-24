@@ -8,17 +8,17 @@
 |---|---|
 | App-Name | ZeitPlaner |
 | Package | `de.zeitplaner.app` |
-| Version | 1.4.1 (versionCode 6) |
+| Version | 1.5.0 (versionCode 7) |
 | Min SDK | 26 (Android 8.0) |
 | Target SDK | 34 (Android 14) |
 | UI-Sprachen | Deutsch (Primär), Englisch (Fallback bei englischer Systemsprache) |
 | Lizenzen | MIT (Code), CC BY 4.0 (Icons), Apache 2.0 (Material Icons / Bibliotheken), Google APIs Terms (ML Kit) |
-| APK | `dist/ZeitPlaner-v1.4.1-release.apk` |
-| Windows-App | `dist/ZeitPlaner-v1.4.1-windows-x64.zip` (portabel, Windows 10/11 x64, kein Installer) |
+| APK | `dist/ZeitPlaner-v1.5.0-release.apk` |
+| Windows-App | `dist/ZeitPlaner-v1.5.0-windows-x64.zip` (portabel, Windows 10/11 x64, kein Installer) |
 | Repository | [github.com/chaotiKKK/ZeitPlaner](https://github.com/chaotiKKK/ZeitPlaner) |
-| Download | [Aktuelles Release (APK)](https://github.com/chaotiKKK/ZeitPlaner/releases/latest) |
+| Download | [Aktuelles Release (APK & Windows)](https://github.com/chaotiKKK/ZeitPlaner/releases/latest) |
 
-> **Hinweis:** Zum Release `v1.4.1` gehören das Release-APK `dist/ZeitPlaner-v1.4.1-release.apk` mit den automatischen Vordergrund-Abgleichen für Health Connect (191 Android-Tests) und das portable Windows-Paket `dist/ZeitPlaner-v1.4.1-windows-x64.zip` (205 Tests im Desktop-Modul: 191 geteilte Domain-Tests + 14 Store-Tests).
+> **Hinweis:** Zum Release `v1.5.0` gehören das Release-APK `dist/ZeitPlaner-v1.5.0-release.apk` (Android 1.5.0, versionCode 7, 191 Android-Tests) und das portable Windows-Paket `dist/ZeitPlaner-v1.5.0-windows-x64.zip` mit Aufgabenschritten, Aufgaben-Abhängigkeiten und Dunkelmodus (209 Tests im Desktop-Modul: 191 geteilte Domain-Tests + 18 Store-Tests).
 
 ---
 
@@ -93,7 +93,7 @@ desktop/src/main/kotlin/de/zeitplaner/desktop/
   model/DesktopModels.kt          @Serializable-Modelle + Mapper auf die geteilte Domain-Schicht
   data/DesktopStore.kt            Lokaler JSON-Speicher, Backup, CSV, Aufgaben-/Routine-/Post-/Glukose-/Planlogik
   ui/                             Ui.kt, AppIcon.kt, TodayPanel, TasksPanel, PlannerPanel, RoutinesPanel, DiabetesPanel, DocumentsPanel, SettingsPanel
-desktop/src/test/kotlin/de/zeitplaner/desktop/data/DesktopStoreTest.kt  14 Store-Tests (Desktop-Modul)
+desktop/src/test/kotlin/de/zeitplaner/desktop/data/DesktopStoreTest.kt  18 Store-Tests (Desktop-Modul)
 desktop/build.gradle.kts          Kotlin/JVM-Modul; bindet app/.../domain und die zugehörigen Tests ein
 scripts/build-windows.sh          Tests, Fat-JAR, Temurin-17-JRE, Launch4j-EXE, Icon und ZIP nach dist/
 ```
@@ -123,7 +123,7 @@ export ANDROID_HOME=/pfad/zu/android-sdk
 # optional z. B. --no-daemon bei wenig RAM
 ```
 
-Ergebnis: `dist/ZeitPlaner-v1.4.1-release.apk` (Kopie aus `app/build/outputs/apk/release/`).
+Ergebnis: `dist/ZeitPlaner-v1.5.0-release.apk` (Kopie aus `app/build/outputs/apk/release/`).
 
 **Signierung:** Beim ersten Lauf erzeugt das Skript einen lokalen 4096-Bit-RSA-Keystore unter `keystore/zeitplaner-release.jks` und schreibt die Zugangsdaten in die gitignorierte Datei `keystore.properties` (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`). Beide Dateien sind für zukünftige Updates derselben App nötig und dürfen nicht verloren gehen oder veröffentlicht werden. Alternativ kann `keystore.properties` vorab selbst angelegt werden; `app/build.gradle.kts` liest sie. Ohne `keystore.properties` fällt Gradle für lokale Builds auf Debug-Signierung zurück; das Release-Skript akzeptiert eine solche Debug-Signatur nicht (siehe unten). R8 (Minify + Resource-Shrinking) ist für Release aktiv.
 
@@ -140,7 +140,7 @@ export JAVA_HOME=/pfad/zu/jdk-17
 ./scripts/build-windows.sh
 ```
 
-Voraussetzungen: bash, JDK 17, `curl`, `unzip`, `zip`, `tar`, `python3`. Das Skript lädt einmalig Launch4j 3.50 und die Temurin-17-JRE nach `desktop/build/windows-cache/` (danach offline nutzbar), führt `:desktop:test` und `:desktop:fatJar` aus, erzeugt das Icon, baut `ZeitPlaner.exe`, prüft PE-Header und eingebettetes JAR, schreibt `LIESMICH.txt` und `THIRD-PARTY-NOTICES.txt` und erstellt `dist/ZeitPlaner-v1.4.1-windows-x64.zip` (ca. 49 MB, 387 Dateien). Vorhandene Android-APKs in `dist/` werden nicht angefasst.
+Voraussetzungen: bash, JDK 17, `curl`, `unzip`, `zip`, `tar`, `python3`. Das Skript lädt einmalig Launch4j 3.50 und die Temurin-17-JRE nach `desktop/build/windows-cache/` (danach offline nutzbar), führt `:desktop:test` und `:desktop:fatJar` aus, erzeugt das Icon, baut `ZeitPlaner.exe`, prüft PE-Header und eingebettetes JAR, schreibt `LIESMICH.txt` und `THIRD-PARTY-NOTICES.txt` und erstellt `dist/ZeitPlaner-v1.5.0-windows-x64.zip` (ca. 49 MB, 387 Dateien). Vorhandene Android-APKs in `dist/` werden nicht angefasst.
 
 **Starten und Daten:**
 
@@ -150,16 +150,15 @@ Voraussetzungen: bash, JDK 17, `curl`, `unzip`, `zip`, `tar`, `python3`. Das Skr
 - Schließen des Fensters blendet die App in den Infobereich (Systemtray) aus; beendet wird sie über das Tray-Symbol oder `Datei → Beenden`.
 - Startoptionen: `--data-dir=Pfad` sowie `--english` / `--german` funktionieren auch mit `ZeitPlaner.exe`. `--version` und `--selfcheck` (Headless-Selbsttest von Store und Domain-Logik) über die Konsole aufrufen: `runtime\bin\java.exe -jar app\ZeitPlaner.jar --selfcheck` (die GUI-EXE gibt keine Konsolenausgabe aus).
 
-**Enthaltene Funktionen:** Heute-Übersicht; Aufgaben (einmalig/wiederkehrend, Filter, Suche, Duplizieren, Erledigen, Erinnerungen); Planer (Jahresplaner mit gespeicherten Plänen, Modus A und Modus B); Alltag/Routinen (Wochenleiste, Abhaken für heute/vergangene Tage, Serie, Wochenbilanz); Diabetes (Handeingabe, CSV-Import/-Export mit Dedupe, 24-h-Kurve, Auswertung 7/14/30 Tage, Schwellenwert-Alarme); Post/Dokumente (Suche, Status-/Fälligkeitsfilter, Notizen, Tags, optionale lokale Dateiverknüpfung); Einstellungen (Kategorien, globale Ruhezeiten, Datenordner, JSON-Sicherung Import/Export).
+**Enthaltene Funktionen:** Heute-Übersicht; Aufgaben (einmalig/wiederkehrend, Filter, Suche, Duplizieren, Erledigen, Erinnerungen, Aufgabenschritte mit Fortschritt und „Schritt fertig“, Aufgaben-Abhängigkeiten mit Zyklusprüfung und Erinnerungs-Sperre); Planer (Jahresplaner mit gespeicherten Plänen, Modus A und Modus B); Alltag/Routinen (Wochenleiste, Abhaken für heute/vergangene Tage, Serie, Wochenbilanz); Diabetes (Handeingabe, CSV-Import/-Export mit Dedupe, 24-h-Kurve, Auswertung 7/14/30 Tage, Schwellenwert-Alarme); Post/Dokumente (Suche, Status-/Fälligkeitsfilter, Notizen, Tags, optionale lokale Dateiverknüpfung); Einstellungen (Kategorien, Darstellung mit Hell-/Dunkelmodus, globale Ruhezeiten, Datenordner, JSON-Sicherung Import/Export).
 
 **Bewusste Grenzen der Windows-Version:**
 
 - Erinnerungen und Glukose-Alarme werden nur angezeigt, solange die App läuft oder im Infobereich bleibt; es gibt keinen Windows-Autostart-Dienst und keine geplanten Aufgaben außerhalb der laufenden App.
 - Health Connect, Kamera-Scan/OCR, Standort-Geofence, Sprachsteuerung, Vollbild-/Overlay-Erinnerungen und Sprachansage (TTS) sind nicht portiert; Routinen haben keine Erinnerungen, nur Check-ins.
-- Aufgabenschritte (Teilschritte) und Aufgaben-Abhängigkeiten sowie ein Dunkelmodus sind nicht portiert.
 - Kein Medizinprodukt und kein zugelassenes CGM-Alarmsystem; keine Dosierungsempfehlung. Alarme können verspätet oder gar nicht auslösen.
 
-**Geprüft:** `./gradlew :desktop:test` (205 Tests grün: 191 geteilte Domain-Tests + 14 Store-Tests), `./gradlew :desktop:fatJar`, Headless-Selbsttest `java -jar ... --selfcheck` (alle Punkte ok), PE-Header von `ZeitPlaner.exe`, eingebettetes JAR (MainKt, FlatLaf, kotlinx.serialization), ZIP-Integrität (`unzip -t`). **Nicht geprüft:** Die Swing-Oberfläche wurde in dieser Umgebung nicht gestartet (kein Display), und `ZeitPlaner.exe` wurde nicht unter Windows ausgeführt (kein Windows/Wine). Der erste echte Start, Layout, Tray-Verhalten, Erinnerungs-/Alarmdialoge, CSV-Dateidialoge und die EXE unter Windows (inklusive SmartScreen-Warnung) müssen auf einem Windows-Rechner geprüft werden.
+**Geprüft:** `./gradlew :desktop:test` (209 Tests grün: 191 geteilte Domain-Tests + 18 Store-Tests), `./gradlew :desktop:fatJar`, Headless-Selbsttest `java -jar ... --selfcheck` (alle Punkte ok), PE-Header von `ZeitPlaner.exe`, eingebettetes JAR (MainKt, FlatLaf, kotlinx.serialization), ZIP-Integrität (`unzip -t`). **Nicht geprüft:** Die Swing-Oberfläche wurde in dieser Umgebung nicht gestartet (kein Display), und `ZeitPlaner.exe` wurde nicht unter Windows ausgeführt (kein Windows/Wine). Der erste echte Start, Layout, Dunkelmodus-Umschaltung, Aufgabenschritte/-Abhängigkeiten, Tray-Verhalten, Erinnerungs-/Alarmdialoge, CSV-Dateidialoge und die EXE unter Windows (inklusive SmartScreen-Warnung) müssen auf einem Windows-Rechner geprüft werden.
 
 ## Backup- & Signierregeln
 
@@ -321,7 +320,7 @@ Hinweis: Die eingebundenen Play-Services-/ML-Kit-Bibliotheken deklarieren in ihr
 
 ## Tests
 
-`./gradlew testDebugUnitTest` – **191 Tests, alle grün** (JUnit 4). Für das Desktop-Modul: `./gradlew :desktop:test` – **205 Tests, alle grün** (dieselben 191 Domain-Tests + 14 Store-Tests):
+`./gradlew testDebugUnitTest` – **191 Tests, alle grün** (JUnit 4). Für das Desktop-Modul: `./gradlew :desktop:test` – **209 Tests, alle grün** (dieselben 191 Domain-Tests + 18 Store-Tests):
 
 | Testklasse | Schwerpunkte |
 |---|---|
@@ -340,7 +339,7 @@ Hinweis: Die eingebundenen Play-Services-/ML-Kit-Bibliotheken deklarieren in ihr
 | `DocumentUtilsTest` | Titelvorschlag aus OCR (erste brauchbare Zeile, Kürzung, Fallback), Tag-Parsing (Trenner, `#`, Duplikate, Grenzen), OCR-Text zusammenführen |
 | `DiabetesDomainTest` | Einheitenumrechnung mg/dL ↔ mmol/L, Eingabevalidierung, Grenzwertvalidierung, Statusklassifikation inkl. Zielgrenzen, Frischefenster, Trendberechnung, TIR/TBR/TAR/Min/Max/Mittelwert/GMI (inkl. Mindestanzahl), Alarmlogik (aus/stale, niedrig/hoch/kritisch, Cooldown, Verschärfung, Hysterese beidseitig), CSV-Parsing (Semikolon/Komma/Tab inkl. Dezimalkomma, deutsche und ISO-Zeitstempel, getrennte Datum/Zeit-Spalten, Header/Headerlos inkl. Notiz mit Header-Wörtern, Quoting, fehlende Einheiten, ungültige Werte), CSV-Export-Roundtrip, Dedupe-ID |
 | `HealthConnectSyncPolicyTest` | Vordergrund- und Hintergrundregeln für Health-Connect-Abgleiche: Mindestintervall, erster Abgleich, zurückgestellte Uhr, fehlende Berechtigung, Auto-Sync aus, Hintergrundberechtigung nur bei unterstütztem Feature (10 Tests) |
-| `DesktopStoreTest` (Modul `:desktop`) | lokaler JSON-Store: Persistenz-Roundtrip, Kategorie-Regeln, Aufgabenvalidierung/einmalig/wiederkehrend/Filter/Duplizieren, Erinnerungen mit Ruhezeiten und Snooze, Routinen/Check-ins, Dokumentfilter, Pläne mit `PlanningEngine`, Glukose/CSV/Statistik/Einstellungen/Alarmzustand, Einstellungen/Backup, Schutz korrupter Datendateien, Ablehnung ungültiger Sicherungen (14 Tests) |
+| `DesktopStoreTest` (Modul `:desktop`) | lokaler JSON-Store: Persistenz-Roundtrip, Kategorie-Regeln, Aufgabenvalidierung/einmalig/wiederkehrend/Filter/Duplizieren, Schritte (Validierung, Abschluss, Zurücksetzen, Duplizieren), Abhängigkeiten (Zyklusprüfung, Löschbereinigung, Erinnerungs-Sperre und Auslösen), Erinnerungen mit Ruhezeiten und Snooze, Routinen/Check-ins, Dokumentfilter, Pläne mit `PlanningEngine`, Glukose/CSV/Statistik/Einstellungen/Alarmzustand, Einstellungen/Backup inkl. Dunkelmodus und Legacy-JSON, Schutz korrupter Datendateien, Ablehnung ungültiger Sicherungen (18 Tests) |
 
 Nicht enthalten: Instrumentierte UI-/Gerätetests und Emulator-Läufe (in der Build-Umgebung stand kein Emulator/Gerät zur Verfügung). Die Compose-Oberfläche wurde daher nicht visuell geprüft; Build und Unit-Tests ersetzen keinen Gerätetest von Berechtigungsdialogen, Alarmen, Vollbild, Overlay und Geofence. Ebenso ungetestet auf echter Hardware: die Heute-Übersicht auf dem Planer-Tab (Kacheln, Navigation zu Aufgaben/Alltag/Post, direktes Abhaken von Aufgaben und Routinen, Minuten-Ticker und Tageswechsel), die Fälligkeitsfilter der Post-Liste (Fällig/Überfällig mit Zählern), der Überfällig-Filter und die Überfällig-Chips der Aufgabenliste, das Duplizieren von Aufgaben im Editor, die Wiederherstellung von Aufgaben-Erinnerungen beim App-Start inklusive Überspringen bereits sichtbarer Benachrichtigungen, die neuen Routinerinnerungen (Alarmauslösung, Benachrichtigungsaktionen, Vollbild-/Overlay-Karten für Routinen, Navigation aus der Benachrichtigung, Ruhezeitverschiebung, Neustart-Wiederherstellung, Watchdog, Spracheingabe-Editor im Alltag-Header, Layout des erweiterten Routine-Editors), die Room-Migration 3→4 (nur SQL-Abgleich mit den exportierten Schemas 3 und 4), die Room-Migrationen 1→2 und 2→3 (nur SQL-Abgleich mit den exportierten Schemas 2 und 3), ML-Kit-Dokumentenscanner (Google Play-Dienste), Systemkamera-Rückfall mit FileProvider, On-Device-OCR, Zoom-Viewer sowie das gesamte Diabetes-Modul auf Gerät: Health-Connect-Verbindung und Berechtigungsdialoge (inklusive Hintergrundzugriff und Rationale-Seite), periodischer Sync-Worker, automatische Vordergrund-Abgleiche (App-Start, Rückkehr zum Bildschirm, 60-s-Takt), Alarmbenachrichtigungen mit Ton/Vibration/„Bestätigen“, Reaktion auf Benachrichtigungs-Taps, CSV-Dateiauswahl über SAF und die Darstellung von Kurve/Statistik/Dialogen. Für die Windows-Version wurde die Swing-Oberfläche nicht gestartet und `ZeitPlaner.exe` nicht unter Windows ausgeführt (Details im Abschnitt „Windows-Version (Desktop)“).
 
@@ -384,6 +383,7 @@ Der Auftragstext endete nach der Überschrift „Berechnungsformel (dokumentiere
 32. **Direktes Abhaken, Heute-Ticker und Post-Fälligkeitsfilter (1.4.0)**: Die Heute-Karte besitzt einen eigenen ViewModel-Zustand (`TodayViewModel`) und aktualisiert sich über einen Minuten-Ticker; der Jahresplaner wird nur noch durch Aufgaben- und Plandaten neu berechnet. Ein Abhaken auf der Heute-Karte schließt eine einmalige Aufgabe bzw. verbucht bei einer wiederkehrenden Aufgabe die aktuelle Ausführung und plant den nächsten Termin; die Abschlussweiche liegt zentral in `TaskRepository.completeTask`, und ein Schutz gegen Doppeltipps verhindert das Überspringen mehrerer Ausführungen. Die Post-Kachel öffnet die Post-Liste direkt mit dem Filter „Fällig“, wenn heute oder überfällige Dokumente vorhanden sind. In der Post-Liste bedeuten „Fällig“ = offen und Fälligkeitsdatum heute oder früher, „Überfällig“ = offen und Fälligkeitsdatum vor heute; erledigte und archivierte Dokumente zählen nie mit. Status-, Fälligkeits- und Suchfilter wirken zusammen; die Zähler beziehen sich auf alle Dokumente unabhängig von Suche und Filtern. Auch die Post-Liste nutzt den Minuten-Ticker und wechselt damit spätestens nach einer Minute in den neuen Tag.
 
 33. **Release 1.4.1**: Das Release bündelt die automatischen Vordergrund-Abgleiche für Health Connect (Details siehe Annahme 24) und die portable Windows-Version (eigenes lokales JSON-Backup, keine Übernahme der Android-Datenbank; bewusste Grenzen siehe Abschnitt „Windows-Version (Desktop)“). Release-APK: `dist/ZeitPlaner-v1.4.1-release.apk` (versionCode 6, versionName 1.4.1); Windows-Paket: `dist/ZeitPlaner-v1.4.1-windows-x64.zip`.
+34. **Release 1.5.0**: Die Windows-Version ergänzt Aufgabenschritte (max. 30, 5–600 Min, Fortschritt, „Schritt fertig“, letzter Schritt schließt die Aufgabe), Aufgaben-Abhängigkeiten (Zyklusprüfung, Erinnerungs-Sperre, Auslösen abhängiger Erinnerungen, Bereinigung beim Löschen) und einen in der JSON-Datei gespeicherten Hell-/Dunkelmodus; ältere JSON-Dateien bleiben mit leeren Schritten/Abhängigkeiten und hellem Standard lesbar. Android erhält den Versionssprung auf 1.5.0 (versionCode 7). Geprüft: 191 Android-Tests und 209 Desktop-Tests (191 Domain + 18 Store) ohne Fehler, APK-Signatur und Berechtigungen (kein `INTERNET`/`CAMERA`), ZIP-Selbsttest, PE-Header, eingebettetes JAR und ZIP-Integrität. Release-APK: `dist/ZeitPlaner-v1.5.0-release.apk` (45.687.452 Bytes, SHA-256 `afaf3edd134a7c5ae1519a0ed4ebaa60b45c253419a991014af601e03c389750`); Windows-Paket: `dist/ZeitPlaner-v1.5.0-windows-x64.zip` (51.231.243 Bytes, 387 Dateien, SHA-256 `38db8950680acac292457a8e5df6357ae01eda1365986019b3176bd48f42b47a`).
 
 ---
 

@@ -7,7 +7,7 @@ plugins {
 }
 
 group = "de.zeitplaner"
-version = "1.4.1"
+version = "1.5.0"
 
 base {
     archivesName.set("ZeitPlaner-v$version")

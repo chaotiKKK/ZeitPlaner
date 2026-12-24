@@ -394,7 +394,7 @@ class DiabetesPanel(
         rangeButtons.forEach { (days, button) ->
             val selected = days == selectedRangeDays
             button.background = if (selected) PRIMARY else null
-            button.foreground = if (selected) Color.WHITE else (javax.swing.UIManager.getColor("Button.foreground") ?: TEXT_PRIMARY)
+            button.foreground = if (selected) ON_PRIMARY else (javax.swing.UIManager.getColor("Button.foreground") ?: TEXT_PRIMARY)
             button.isOpaque = selected
             button.putClientProperty("JButton.buttonType", if (selected) "roundRect" else "outlined")
         }
@@ -582,7 +582,7 @@ private class GlucoseChartPanel : JComponent() {
         val metrics = g2.fontMetrics
         ticks.forEach { tick ->
             val y = yFor(tick)
-            g2.color = Color(0xD7E8E2)
+            g2.color = DIVIDER
             g2.stroke = BasicStroke(1f)
             g2.drawLine(left, y, left + plotW, y)
             g2.color = TEXT_SECONDARY
@@ -610,7 +610,7 @@ private class GlucoseChartPanel : JComponent() {
             val labelWidth = metrics.stringWidth(label)
             val labelX = (x - labelWidth / 2).coerceIn(0, (width - labelWidth).coerceAtLeast(0))
             g2.drawString(label, labelX, height - 8)
-            g2.color = Color(0xD7E8E2)
+            g2.color = DIVIDER
             g2.drawLine(x, top, x, top + plotH)
         }
 
