@@ -553,7 +553,7 @@ fun SettingsScreen(
                     title = tr("Über ZeitPlaner", "About ZeitPlaner"),
                 ) {
                     LabelValueRow(label = tr("App", "App"), value = "ZeitPlaner")
-                    LabelValueRow(label = tr("Version", "Version"), value = "1.4.0 (Build 5)")
+                    LabelValueRow(label = tr("Version", "Version"), value = "1.4.1 (Build 6)")
                     LabelValueRow(
                         label = tr("Lizenz Code", "Code license"),
                         value = "MIT",

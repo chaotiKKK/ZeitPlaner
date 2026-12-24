@@ -15,4 +15,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "ZeitPlaner"
-include(":app")
+include(":app", ":desktop")

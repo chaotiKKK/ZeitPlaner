@@ -7,11 +7,13 @@
 .DS_Store
 /build/
 /app/build/
+/desktop/build/
 /captures/
 .externalNativeBuild/
 .cxx/
 *.apk
 *.aab
+dist/*.zip
 *.jks
 *.keystore
 local.properties

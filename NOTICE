@@ -53,3 +53,16 @@ Third-party libraries (not exhaustive, see Gradle dependency declarations)
 
 No third-party icon fonts, stock artwork or copyrighted characters are
 bundled with ZeitPlaner.
+
+Desktop version (Windows package, dist/ZeitPlaner-v1.4.1-windows-x64.zip)
+-----------------------------------------------------------------------------
+- FlatLaf (com.formdev:flatlaf 3.5.4) – Apache License 2.0.
+- kotlinx.serialization (JSON) – Apache License 2.0.
+- Kotlin standard library – Apache License 2.0.
+- Eclipse Temurin 17 JRE for Windows x64 – GPLv2 with the Classpath Exception;
+  the bundled runtime keeps its license and legal files under runtime/legal/.
+- Launch4j 3.50 launcher stub (embedded in ZeitPlaner.exe) – BSD 3-Clause
+  License, Copyright (c) 2004, 2021 Grzegorz Kowal.
+- The application icon for Windows is an original drawing created for
+  ZeitPlaner (same design as the Android launcher icon, CC BY 4.0).
+The Windows package ships detailed notices in THIRD-PARTY-NOTICES.txt.

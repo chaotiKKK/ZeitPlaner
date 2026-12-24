@@ -69,6 +69,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import de.zeitplaner.app.data.healthconnect.HealthConnectAvailability
 import de.zeitplaner.app.data.healthconnect.HealthConnectStatus
 import de.zeitplaner.app.data.local.GlucoseReadingEntity
@@ -77,6 +78,7 @@ import de.zeitplaner.app.data.repository.HealthSyncResult
 import de.zeitplaner.app.domain.diabetes.DiabetesSettings
 import de.zeitplaner.app.domain.diabetes.GlucoseCalculator
 import de.zeitplaner.app.domain.diabetes.GlucosePoint
+import de.zeitplaner.app.domain.diabetes.HealthConnectSyncPolicy
 import de.zeitplaner.app.ui.components.InfoBanner
 import de.zeitplaner.app.ui.components.MetaChip
 import de.zeitplaner.app.ui.components.ScreenHeader
@@ -96,6 +98,7 @@ import de.zeitplaner.app.ui.util.glucoseStatusLabel
 import de.zeitplaner.app.ui.util.isEnglishUi
 import de.zeitplaner.app.ui.util.label
 import de.zeitplaner.app.ui.util.tr
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 
@@ -137,12 +140,23 @@ fun DiabetesScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) viewModel.refreshSystemStatus()
+            if (event == Lifecycle.Event.ON_RESUME) viewModel.onScreenResumed()
         }
         lifecycleOwner.lifecycle.addObserver(observer)
+        if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+            viewModel.onScreenResumed()
+        }
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
-    LaunchedEffect(Unit) { viewModel.onScreenOpened() }
+    // Poll silently while the screen is visible so fresh sensor values appear without a tap.
+    LaunchedEffect(lifecycleOwner) {
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) {
+                delay(HealthConnectSyncPolicy.SCREEN_POLL_INTERVAL_MS)
+                viewModel.onScreenTick()
+            }
+        }
+    }
 
     // Health Connect permissions (read glucose, optionally background reads).
     val healthPermissionLauncher = rememberLauncherForActivityResult(
@@ -177,8 +191,8 @@ fun DiabetesScreen(
                     )
                 } else {
                     msg(
-                        "Hintergrundzugriff nicht erteilt. Automatische Abgleiche laufen dann nur, wenn ZeitPlaner geöffnet ist.",
-                        "Background access not granted. Automatic sync then only runs while ZeitPlaner is open.",
+                        "Hintergrundzugriff nicht erteilt. Automatische Abgleiche laufen dann nur, solange ZeitPlaner geöffnet ist.",
+                        "Background access not granted. Automatic syncs then only run while ZeitPlaner is open.",
                     )
                 },
             )
@@ -970,14 +984,14 @@ private fun HealthConnectCard(
                 Text(
                     text = tr(
                         "Health Connect ist auf diesem Gerät nicht verfügbar. Du kannst Werte manuell eintragen oder per CSV importieren. " +
-                            "Health Connect benötigt Android 9 oder neuer und die Health-Connect-App.",
+                            "Health Connect benötigt Android 9 oder neuer; auf Android 14+ ist es Teil des Systems, auf älteren Geräten wird die Health-Connect-App benötigt.",
                         "Health Connect is not available on this device. You can add readings manually or import them via CSV. " +
-                            "Health Connect requires Android 9 or newer and the Health Connect app.",
+                            "Health Connect requires Android 9 or newer; on Android 14+ it is part of the system, on older devices the Health Connect app is required.",
                     ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                if (Build.VERSION.SDK_INT in Build.VERSION_CODES.P until Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                     Spacer(Modifier.height(8.dp))
                     OutlinedButton(onClick = onOpenStore, modifier = Modifier.fillMaxWidth()) {
                         Text(tr("Health Connect im Play Store öffnen", "Open Health Connect in the Play Store"))
@@ -1032,8 +1046,8 @@ private fun HealthConnectCard(
                             Spacer(Modifier.height(6.dp))
                             Text(
                                 text = tr(
-                                    "Für automatische Abgleiche im Hintergrund zusätzlich erlauben. Ohne diese Berechtigung synchronisiert ZeitPlaner nur, wenn du die App öffnest oder „Jetzt synchronisieren“ tippst.",
-                                    "Also allow background reads for automatic sync. Without this permission ZeitPlaner only syncs when you open the app or tap “Sync now”.",
+                                    "Für automatische Abgleiche im Hintergrund zusätzlich erlauben. Ohne diese Berechtigung synchronisiert ZeitPlaner automatisch, solange die App geöffnet ist, oder wenn du „Jetzt synchronisieren“ tippst.",
+                                    "Also allow background reads for automatic sync. Without this permission ZeitPlaner syncs automatically while the app is open or when you tap “Sync now”.",
                                 ),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1046,8 +1060,8 @@ private fun HealthConnectCard(
                     } else {
                         Text(
                             text = tr(
-                                "Die installierte Health-Connect-Version unterstützt kein Lesen im Hintergrund. Automatische Abgleiche sind deshalb eingeschränkt; nutze „Jetzt synchronisieren“ oder öffne die App.",
-                                "The installed Health Connect version does not support background reads. Automatic sync is therefore limited; use “Sync now” or open the app.",
+                                "Die installierte Health-Connect-Version unterstützt kein Lesen im Hintergrund. Automatische Abgleiche laufen deshalb nur, solange die App geöffnet ist; nutze „Jetzt synchronisieren“ für einen sofortigen Abgleich.",
+                                "The installed Health Connect version does not support background reads. Automatic sync therefore runs only while the app is open; use “Sync now” for an immediate sync.",
                             ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1097,10 +1111,10 @@ private fun HealthConnectCard(
                 Text(
                     text = tr(
                         "ZeitPlaner verbindet sich nicht direkt per Bluetooth mit Sensoren. Es liest nur Werte, die deine Sensor-/Glukose-App in Health Connect ablegt. " +
-                            "Automatische Abgleiche laufen frühestens etwa alle 15 Minuten, wenn Hintergrundzugriff erlaubt ist; das System kann sie verzögern. " +
+                            "Solange ZeitPlaner geöffnet ist, gleicht es automatisch ab; mit Hintergrundzugriff etwa alle 15 Minuten, wobei das System Läufe verzögern kann. " +
                             "Health-Connect-Daten bleiben unberührt, wenn du lokale Werte löschst.",
                         "ZeitPlaner does not connect to sensors directly via Bluetooth. It only reads readings that your sensor/glucose app writes to Health Connect. " +
-                            "Automatic syncs run at the earliest about every 15 minutes when background access is granted; the system may delay them. " +
+                            "While ZeitPlaner is open it syncs automatically; with background access about every 15 minutes, and the system may delay runs. " +
                             "Health Connect data stays untouched when you delete local readings.",
                     ),
                     style = MaterialTheme.typography.bodySmall,

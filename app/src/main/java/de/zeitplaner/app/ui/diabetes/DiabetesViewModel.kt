@@ -27,7 +27,11 @@ import de.zeitplaner.app.domain.diabetes.GlucosePoint
 import de.zeitplaner.app.domain.diabetes.GlucoseStats
 import de.zeitplaner.app.domain.diabetes.GlucoseStatus
 import de.zeitplaner.app.domain.diabetes.GlucoseTrendInfo
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -168,23 +172,30 @@ class DiabetesViewModel @Inject constructor(
         }
     }
 
-    /** Called once when the screen opens: refreshes status and pulls fresh values if auto-sync is on. */
-    fun onScreenOpened() {
+    /** Called whenever the screen resumes: refreshes status and pulls fresh values if auto-sync is on. */
+    fun onScreenResumed() {
         systemStatus.value = SystemSnapshot(notificationsGranted = notificationsGranted())
         viewModelScope.launch {
             refreshHealthConnectStatus()
-            val status = healthStatus.value
-            val settings = repository.settings.first()
-            val lastSync = repository.lastSyncAt.first()
-            if (
-                status.availability == HealthConnectAvailability.AVAILABLE &&
-                status.readGranted &&
-                settings.autoSync &&
-                !isSyncing.value &&
-                System.currentTimeMillis() - lastSync > AUTO_SYNC_FRESHNESS_MS
-            ) {
-                syncNow()
-            }
+            syncHealthConnectIfStale()
+        }
+    }
+
+    /** Called while the screen stays visible so fresh sensor values appear without a manual tap. */
+    fun onScreenTick() {
+        viewModelScope.launch {
+            refreshHealthConnectStatus()
+            syncHealthConnectIfStale()
+        }
+    }
+
+    private suspend fun syncHealthConnectIfStale() {
+        try {
+            repository.syncHealthConnectInForeground()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            // Silent foreground sync is best effort; manual sync reports errors.
         }
     }
 
@@ -211,19 +222,51 @@ class DiabetesViewModel @Inject constructor(
     suspend fun saveSettings(settings: DiabetesSettings): DiabetesSettingsError? =
         repository.saveSettings(settings)
 
+    private val syncLock = Any()
+    private var activeSync: Deferred<HealthSyncResult>? = null
+
+    /**
+     * Runs one Health Connect sync and shares its result with concurrent callers (for example a
+     * manual tap and the permission result callback), so no false "failed" message appears.
+     */
     suspend fun syncNow(): HealthSyncResult {
-        if (!isSyncing.compareAndSet(expect = false, update = true)) {
-            return HealthSyncResult.Failure(HealthSyncFailure.ERROR)
+        val job = synchronized(syncLock) {
+            activeSync ?: startSyncLocked().also { job ->
+                activeSync = job
+                job.start()
+            }
         }
         return try {
-            val result = repository.syncHealthConnect()
-            refreshHealthConnectStatus()
-            result
+            job.await()
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Throwable) {
             HealthSyncResult.Failure(HealthSyncFailure.ERROR)
-        } finally {
-            isSyncing.value = false
         }
+    }
+
+    private fun startSyncLocked(): Deferred<HealthSyncResult> {
+        isSyncing.value = true
+        val job = viewModelScope.async(start = CoroutineStart.LAZY) {
+            try {
+                val result = repository.syncHealthConnect()
+                refreshHealthConnectStatus()
+                result
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                HealthSyncResult.Failure(HealthSyncFailure.ERROR)
+            }
+        }
+        job.invokeOnCompletion {
+            synchronized(syncLock) {
+                if (activeSync === job) {
+                    activeSync = null
+                    isSyncing.value = false
+                }
+            }
+        }
+        return job
     }
 
     suspend fun importCsv(uri: Uri): CsvImportSummary {
@@ -311,7 +354,6 @@ class DiabetesViewModel @Inject constructor(
 
     companion object {
         private const val DAY_MS = 24L * 60L * 60L * 1000L
-        private const val AUTO_SYNC_FRESHNESS_MS = 2L * 60L * 1000L
         private const val FRESHNESS_TICK_MS = 30_000L
     }
 }

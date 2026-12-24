@@ -17,6 +17,7 @@ import de.zeitplaner.app.domain.diabetes.GlucoseCsv
 import de.zeitplaner.app.domain.diabetes.GlucoseExportRow
 import de.zeitplaner.app.domain.diabetes.GlucoseSource
 import de.zeitplaner.app.domain.diabetes.GlucoseStatus
+import de.zeitplaner.app.domain.diabetes.HealthConnectSyncPolicy
 import de.zeitplaner.app.reminders.DiabetesAlarmNotifier
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -70,6 +71,7 @@ class DiabetesRepository @Inject constructor(
     val lastSyncAt: Flow<Long> = settingsRepository.lastSyncAt
 
     private val alarmMutex = Mutex()
+    private val syncMutex = Mutex()
 
     suspend fun addManualReading(
         valueMgDl: Double,
@@ -231,7 +233,52 @@ class DiabetesRepository @Inject constructor(
 
     suspend fun healthConnectStatus(): HealthConnectStatus = healthConnect.status()
 
-    suspend fun syncHealthConnect(now: Long = System.currentTimeMillis()): HealthSyncResult {
+    /**
+     * Automatic foreground sync: reads settings and the current Health Connect permission state,
+     * applies [HealthConnectSyncPolicy.shouldSyncInForeground] and imports fresh values. All
+     * checks run under the sync lock, so overlapping triggers (app foreground, screen resume,
+     * polling) do not sync twice. Returns null when skipped.
+     */
+    suspend fun syncHealthConnectInForeground(
+        now: Long = System.currentTimeMillis(),
+    ): HealthSyncResult? = syncMutex.withLock {
+        val settings = settingsRepository.currentSettings()
+        val status = healthConnect.status()
+        val lastSync = settingsRepository.currentLastSyncAt()
+        val shouldSync = HealthConnectSyncPolicy.shouldSyncInForeground(
+            autoSync = settings.autoSync,
+            available = status.availability == HealthConnectAvailability.AVAILABLE,
+            readGranted = status.readGranted,
+            lastSyncAt = lastSync,
+            now = now,
+        )
+        if (!shouldSync) null else syncHealthConnectLocked(now)
+    }
+
+    /**
+     * Automatic background sync for WorkManager: applies
+     * [HealthConnectSyncPolicy.shouldRunBackgroundSync] under the sync lock. Returns null when
+     * skipped.
+     */
+    suspend fun syncHealthConnectInBackground(
+        now: Long = System.currentTimeMillis(),
+    ): HealthSyncResult? = syncMutex.withLock {
+        val settings = settingsRepository.currentSettings()
+        val status = healthConnect.status()
+        val allowed = HealthConnectSyncPolicy.shouldRunBackgroundSync(
+            autoSync = settings.autoSync,
+            available = status.availability == HealthConnectAvailability.AVAILABLE,
+            readGranted = status.readGranted,
+            backgroundSupported = status.backgroundSupported,
+            backgroundGranted = status.backgroundGranted,
+        )
+        if (!allowed) null else syncHealthConnectLocked(now)
+    }
+
+    suspend fun syncHealthConnect(now: Long = System.currentTimeMillis()): HealthSyncResult =
+        syncMutex.withLock { syncHealthConnectLocked(now) }
+
+    private suspend fun syncHealthConnectLocked(now: Long): HealthSyncResult {
         val status = healthConnect.status()
         when (status.availability) {
             HealthConnectAvailability.UNAVAILABLE -> return HealthSyncResult.Failure(HealthSyncFailure.UNAVAILABLE)

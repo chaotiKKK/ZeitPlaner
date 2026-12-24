@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds the signed release APK for ZeitPlaner and copies it to
-# dist/ZeitPlaner-v1.4.0-release.apk.
+# dist/ZeitPlaner-v1.4.1-release.apk.
 #
 # Signing:
 #   - If keystore.properties exists in the project root, Gradle uses it.
@@ -89,7 +89,7 @@ if [ -z "$APK_SRC" ]; then
 fi
 
 mkdir -p dist
-OUT_APK="dist/ZeitPlaner-v1.4.0-release.apk"
+OUT_APK="dist/ZeitPlaner-v1.4.1-release.apk"
 cp -f "$APK_SRC" "$OUT_APK"
 
 APKSIGNER="$(find "${SDK_DIR:-/nonexistent}/build-tools" -maxdepth 2 -type f -name apksigner 2>/dev/null | sort -V | tail -n 1 || true)"

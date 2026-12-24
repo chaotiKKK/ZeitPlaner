@@ -15,9 +15,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
-import de.zeitplaner.app.data.healthconnect.HealthConnectAvailability
 import de.zeitplaner.app.data.repository.DiabetesRepository
-import de.zeitplaner.app.data.repository.DiabetesSettingsRepository
 import de.zeitplaner.app.data.repository.HealthSyncFailure
 import de.zeitplaner.app.data.repository.HealthSyncResult
 import de.zeitplaner.app.data.repository.RoutineRepository
@@ -116,19 +114,11 @@ class DiabetesSyncWorker @AssistedInject constructor(
     @Assisted context: Context,
     @Assisted params: WorkerParameters,
     private val diabetesRepository: DiabetesRepository,
-    private val diabetesSettingsRepository: DiabetesSettingsRepository,
 ) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         return try {
-            if (!diabetesSettingsRepository.currentSettings().autoSync) return Result.success()
-            val status = diabetesRepository.healthConnectStatus()
-            if (status.availability != HealthConnectAvailability.AVAILABLE || !status.readGranted) {
-                return Result.success()
-            }
-            if (status.backgroundSupported && !status.backgroundGranted) {
-                return Result.success()
-            }
-            return when (val result = diabetesRepository.syncHealthConnect()) {
+            val result = diabetesRepository.syncHealthConnectInBackground() ?: return Result.success()
+            when (result) {
                 is HealthSyncResult.Success -> Result.success()
                 is HealthSyncResult.Failure -> when (result.reason) {
                     HealthSyncFailure.ERROR -> Result.retry()
