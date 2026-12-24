@@ -55,8 +55,7 @@ jobs:
           git commit \
             -m "ZeitPlaner 1.5.0: Windows-Aufgabenschritte, Abhängigkeiten und Dunkelmodus" \
             -m "Ergänzt in der Windows-Version Aufgabenschritte, Aufgaben-Abhängigkeiten und einen gespeicherten Hell-/Dunkelmodus. Hebt Android auf versionCode 7/versionName 1.5.0, aktualisiert Versionshinweise und Build-Skripte." \
-            -m "🤖 Generated with Freebuff
-Co-Authored-By: Freebuff <noreply@freebuff.com>"
+            -m $'🤖 Generated with Freebuff\nCo-Authored-By: Freebuff <noreply@freebuff.com>'
           git push origin HEAD:main
           echo "PUSHED_SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
           git log -1 --stat --oneline
