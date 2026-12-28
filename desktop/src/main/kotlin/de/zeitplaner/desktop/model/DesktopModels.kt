@@ -37,6 +37,10 @@ data class DesktopData(
     val settings: DSettings = DSettings(),
     val glucoseSettings: DGlucoseSettings = DGlucoseSettings(),
     val alarmState: DAlarmState = DAlarmState(),
+    val applicantProfile: DApplicantProfile = DApplicantProfile(),
+    val bankStatements: List<DBankStatement> = emptyList(),
+    val behoerdenpostSettings: DBehoerdenpostSettings = DBehoerdenpostSettings(),
+    val submissions: List<DSubmissionLog> = emptyList(),
 )
 
 @Serializable
@@ -169,6 +173,64 @@ data class DPlan(
 )
 
 @Serializable
+data class DApplicantProfile(
+    val fullName: String = "",
+    val street: String = "",
+    val postalCode: String = "",
+    val city: String = "Wiesbaden",
+    val email: String = "",
+    val phone: String = "",
+    val place: String = "Wiesbaden",
+)
+
+@Serializable
+data class DBankStatement(
+    val id: Long = 0,
+    val fileName: String = "",
+    val storedName: String = "",
+    val sha256: String = "",
+    val format: String = "OTHER",
+    val bank: String = "",
+    val account: String = "",
+    val periodFromEpochDay: Long? = null,
+    val periodToEpochDay: Long? = null,
+    val transactionCount: Int = 0,
+    val creditsCents: Long? = null,
+    val debitsCents: Long? = null,
+    val currency: String = "EUR",
+    val source: String = "MANUAL",
+    val importedAt: Long = 0,
+    val sizeBytes: Long = 0,
+    val warning: String = "",
+)
+
+@Serializable
+data class DBehoerdenpostSettings(
+    val inboxFolder: String = "",
+    val autoImport: Boolean = false,
+    val lastScanAt: Long = 0,
+    val lastScanImported: Int = 0,
+)
+
+@Serializable
+data class DSubmissionLog(
+    val id: Long = 0,
+    val createdAt: Long = 0,
+    val authorityId: String = "",
+    val authorityName: String = "",
+    val templateId: String = "",
+    val subject: String = "",
+    val channel: String = "",
+    val officialUrl: String = "",
+    val packageDir: String = "",
+    val pdfPath: String = "",
+    val fileNames: List<String> = emptyList(),
+    val status: String = "PREPARED",
+    val submittedAt: Long? = null,
+    val reference: String = "",
+)
+
+@Serializable
 data class DSettings(
     val quietHoursEnabled: Boolean = true,
     val quietStartMinute: Int = 22 * 60,
@@ -176,6 +238,8 @@ data class DSettings(
     val defaultMaxEscalation: Int = 3,
     val ttsEnabled: Boolean = true,
     val darkMode: Boolean = false,
+    val autoUpdateCheck: Boolean = true,
+    val lastUpdateCheckAt: Long = 0,
 )
 
 @Serializable

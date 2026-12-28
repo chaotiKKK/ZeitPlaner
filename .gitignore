@@ -1,5 +1,6 @@
 *.iml
 .gradle/
+.kotlin/
 /local.properties
 /keystore.properties
 /keystore/
@@ -14,6 +15,9 @@
 *.apk
 *.aab
 dist/*.zip
+dist/*.sha256
 *.jks
 *.keystore
 local.properties
+
+/dist/

@@ -8,8 +8,8 @@ plugins {
     id("com.google.dagger.hilt.android")
 }
 
-val appVersionName = "1.5.0"
-val appVersionCode = 7
+val appVersionName = "1.7.0"
+val appVersionCode = 9
 
 base {
     archivesName.set("ZeitPlaner-v$appVersionName")
@@ -17,12 +17,13 @@ base {
 
 android {
     namespace = "de.zeitplaner.app"
-    compileSdk = 34
+    compileSdk = 36
+    buildToolsVersion = "36.0.0"
 
     defaultConfig {
         applicationId = "de.zeitplaner.app"
         minSdk = 26
-        targetSdk = 34
+        targetSdk = 36
         versionCode = appVersionCode
         versionName = appVersionName
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

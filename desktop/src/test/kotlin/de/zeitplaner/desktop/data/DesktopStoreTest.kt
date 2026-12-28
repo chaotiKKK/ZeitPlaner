@@ -719,5 +719,7 @@ class DesktopStoreTest {
         assertTrue(legacyTask.steps.isEmpty())
         assertTrue(legacyTask.dependsOnTaskIds.isEmpty())
         assertFalse(legacy.data.settings.darkMode)
+        assertTrue(legacy.data.settings.autoUpdateCheck)
+        assertEquals(0L, legacy.data.settings.lastUpdateCheckAt)
     }
 }

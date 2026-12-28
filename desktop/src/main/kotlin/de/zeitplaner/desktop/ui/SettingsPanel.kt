@@ -1,8 +1,14 @@
 package de.zeitplaner.desktop.ui
 
+import de.zeitplaner.desktop.AppInfo
 import de.zeitplaner.desktop.data.CategoryError
 import de.zeitplaner.desktop.data.DesktopStore
 import de.zeitplaner.desktop.model.DCategory
+import de.zeitplaner.desktop.update.AvailableUpdate
+import de.zeitplaner.desktop.update.DownloadResult
+import de.zeitplaner.desktop.update.StagedUpdate
+import de.zeitplaner.desktop.update.UpdateCheckResult
+import de.zeitplaner.desktop.update.UpdateService
 import java.awt.BorderLayout
 import java.awt.Color
 import java.awt.Desktop
@@ -11,6 +17,7 @@ import java.awt.Window
 import java.awt.event.MouseAdapter
 import java.awt.event.MouseEvent
 import java.nio.file.Files
+import java.nio.file.Path
 import javax.swing.Box
 import javax.swing.JFileChooser
 import javax.swing.JLabel
@@ -20,6 +27,7 @@ import javax.swing.JTextArea
 import javax.swing.JTextField
 import javax.swing.SwingConstants
 import javax.swing.SwingUtilities
+import javax.swing.SwingWorker
 import javax.swing.border.EmptyBorder
 import javax.swing.event.DocumentEvent
 import javax.swing.event.DocumentListener
@@ -29,6 +37,9 @@ import kotlin.math.roundToInt
 class SettingsPanel(
     private val store: DesktopStore,
     private val onThemeChange: (Boolean) -> Unit = {},
+    private val onUpdateAvailable: (String) -> Unit = {},
+    private val onExitForUpdate: () -> Unit = {},
+    private val restartArguments: List<String> = emptyList(),
 ) : JPanel(BorderLayout()) {
 
     private val columns = listOf(
@@ -49,13 +60,20 @@ class SettingsPanel(
     private val appearanceStatus = mutedLabel(" ")
     private val dataPathLabel = bodyLabel("")
     private val backupStatus = mutedLabel(" ")
+    private val autoUpdateBox = checkBox(tr("Automatisch nach Updates suchen (höchstens einmal täglich)", "Check for updates automatically (at most once a day)"))
+    private val updateStatus = mutedLabel(" ")
+    private val checkUpdateButton = secondaryButton(tr("Jetzt nach Updates suchen", "Check for updates now")) { checkForUpdates(manual = true) }
+    private val installUpdateButton = primaryButton(tr("Update herunterladen und installieren", "Download and install update")) { installUpdate() }.apply { isEnabled = false }
+    private var availableUpdate: AvailableUpdate? = null
+    private var stagedUpdate: StagedUpdate? = null
+    private var updateBusy = false
     private val wrapper = vBox()
 
     init {
         background = BG_COLOR
         val page = pagePanel(
             tr("Einstellungen", "Settings"),
-            tr("Kategorien, Darstellung, Ruhezeiten, lokale Daten und Hinweise zur Windows-Version.", "Categories, appearance, quiet hours, local data, and notes about the Windows version."),
+            tr("Kategorien, Darstellung, Ruhezeiten, Updates, lokale Daten und Hinweise zur Windows-Version.", "Categories, appearance, quiet hours, updates, local data, and notes about the Windows version."),
         )
         wrapper.border = EmptyBorder(0, 0, 16, 0)
 
@@ -167,6 +185,35 @@ class SettingsPanel(
         wrapper.add(appearanceCard)
         wrapper.add(Box.createVerticalStrut(12))
 
+        // Updates card
+        val updateCard = CardPanel(14)
+        val updateInner = vBox()
+        updateInner.add(headingLabel(tr("Updates", "Updates")))
+        updateInner.add(Box.createVerticalStrut(6))
+        updateInner.add(
+            mutedLabel(
+                tr(
+                    "Die Windows-App prüft höchstens einmal täglich über die öffentliche GitHub-API, ob eine neue Version verfügbar ist. Dabei werden keine ZeitPlaner-Daten, sondern nur übliche Verbindungsdaten (z. B. IP-Adresse) an GitHub übertragen. Nur der Download des Update-Pakets von GitHub nutzt das Internet; alle ZeitPlaner-Daten bleiben lokal. Android-Updates werden automatisch über Google Play installiert.",
+                    "The Windows app checks the public GitHub API at most once a day for a newer version. No ZeitPlaner data is sent; only standard connection data (for example IP address) reaches GitHub. Only downloading the update package from GitHub uses the internet; all ZeitPlaner data stays local. Android updates are installed automatically by Google Play.",
+                ),
+            ),
+        )
+        updateInner.add(Box.createVerticalStrut(8))
+        updateInner.add(autoUpdateBox)
+        autoUpdateBox.addActionListener {
+            val enabled = autoUpdateBox.isSelected
+            if (store.data.settings.autoUpdateCheck != enabled) {
+                store.saveAppSettings(store.data.settings.copy(autoUpdateCheck = enabled))
+            }
+        }
+        updateInner.add(Box.createVerticalStrut(8))
+        updateInner.add(hBox(10, checkUpdateButton, installUpdateButton))
+        updateInner.add(Box.createVerticalStrut(4))
+        updateInner.add(updateStatus)
+        updateCard.add(updateInner, BorderLayout.NORTH)
+        wrapper.add(updateCard)
+        wrapper.add(Box.createVerticalStrut(12))
+
         // Data card
         val dataCard = CardPanel(14)
         val dataInner = vBox()
@@ -180,8 +227,8 @@ class SettingsPanel(
         dataInner.add(
             mutedLabel(
                 tr(
-                    "Alle Daten bleiben lokal auf diesem PC (JSON-Datei, keine Cloud, kein Konto, keine Internetverbindung). Die Windows-App nutzt einen eigenen Datenbestand; die Android-Datenbank wird nicht übernommen.",
-                    "All data stays local on this PC (JSON file, no cloud, no account, no internet connection). The Windows app uses its own data store; the Android database is not imported.",
+                    "Alle Daten bleiben lokal auf diesem PC (JSON-Datei, keine Cloud, kein Konto). Nur die optionale Update-Prüfung und der Update-Download nutzen GitHub; die Android-Datenbank wird nicht übernommen.",
+                    "All data stays local on this PC (JSON file, no cloud, no account). Only the optional update check and update download use GitHub; the Android database is not imported.",
                 ),
             ),
         )
@@ -204,17 +251,17 @@ class SettingsPanel(
         aboutInner.add(Box.createVerticalStrut(6))
         val aboutText = JTextArea(
             tr(
-                "ZeitPlaner 1.5.0 für Windows – lokale Zeit- und Selbstmanagement-App.\n\n" +
+                "ZeitPlaner ${AppInfo.VERSION} für Windows – lokale Zeit- und Selbstmanagement-App.\n\n" +
                     "Enthalten: Heute-Übersicht, Aufgaben mit Wiederholung, Filtern, Erinnerungen (nur solange ZeitPlaner läuft oder im Infobereich bleibt), Aufgabenschritten und Abhängigkeiten, " +
                     "Jahresplaner, Planen Modus A/B, Alltag/Routinen mit Check-ins, Diabetes-Tagebuch mit manueller Eingabe, CSV-Import/-Export, Auswertung und Schwellenwert-Alarmen, " +
-                    "Post/Dokumente mit Fälligkeiten und lokaler Dateiverknüpfung, Kategorien, Ruhezeiten, Dunkelmodus und JSON-Sicherung.\n\n" +
+                    "Post/Dokumente mit Fälligkeiten und lokaler Dateiverknüpfung, Kategorien, Ruhezeiten, Dunkelmodus, JSON-Sicherung und Updates über GitHub.\n\n" +
                     "Nur in der Android-App enthalten: Health-Connect-Anbindung, Kamera-Scan und OCR, Standort-Geofence, Sprachsteuerung, Vollbild-/Overlay-Erinnerungen und Sprachansage (TTS). " +
                     "Die Windows-Version ist kein Medizinprodukt und kein zugelassenes CGM-Alarmsystem.\n\n" +
                     "Lizenz: MIT (Code). Verwendete Bibliotheken: Kotlin, kotlinx.serialization (Apache 2.0), FlatLaf (Apache 2.0), OpenJDK-Laufzeit (GPLv2 mit Classpath Exception).",
-                "ZeitPlaner 1.5.0 for Windows – local time and self-management app.\n\n" +
+                "ZeitPlaner ${AppInfo.VERSION} for Windows – local time and self-management app.\n\n" +
                     "Included: Today overview, tasks with recurrence, filters, reminders (only while ZeitPlaner is running or stays in the notification area), task steps, and dependencies, " +
                     "year planner, planning Mode A/B, routines with check-ins, diabetes diary with manual entry, CSV import/export, evaluation, and threshold alarms, " +
-                    "mail/documents with due dates and local file links, categories, quiet hours, dark mode, and JSON backup.\n\n" +
+                    "mail/documents with due dates and local file links, categories, quiet hours, dark mode, JSON backup, and updates via GitHub.\n\n" +
                     "Android app only: Health Connect integration, camera scan and OCR, location geofence, voice control, full-screen/overlay reminders, and voice output (TTS). " +
                     "The Windows version is not a medical device and not an approved CGM alarm system.\n\n" +
                     "License: MIT (code). Libraries used: Kotlin, kotlinx.serialization (Apache 2.0), FlatLaf (Apache 2.0), OpenJDK runtime (GPLv2 with Classpath Exception).",
@@ -295,6 +342,157 @@ class SettingsPanel(
         onThemeChange(dark)
     }
 
+    /** Runs a quiet update check on startup if enabled and not checked within the last 24 hours. */
+    fun maybeAutoCheck() {
+        val settings = store.data.settings
+        if (!settings.autoUpdateCheck) return
+        val now = System.currentTimeMillis()
+        val last = settings.lastUpdateCheckAt
+        if (last > 0 && now >= last && now - last < AppInfo.UPDATE_CHECK_INTERVAL_MS) return
+        checkForUpdates(manual = false)
+    }
+
+    private fun checkForUpdates(manual: Boolean) {
+        if (updateBusy) return
+        updateBusy = true
+        checkUpdateButton.isEnabled = false
+        installUpdateButton.isEnabled = false
+        updateStatus.text = tr("Suche nach Updates…", "Checking for updates…")
+        object : SwingWorker<UpdateCheckResult, Unit>() {
+            override fun doInBackground(): UpdateCheckResult = UpdateService.checkForUpdates(AppInfo.VERSION)
+
+            override fun done() {
+                updateBusy = false
+                checkUpdateButton.isEnabled = true
+                val result = runCatching { get() }.getOrElse { UpdateCheckResult.Failure(it.message ?: it.javaClass.simpleName) }
+                store.saveAppSettings(store.data.settings.copy(lastUpdateCheckAt = System.currentTimeMillis()))
+                when (result) {
+                    is UpdateCheckResult.UpdateAvailable -> {
+                        val update = result.update
+                        availableUpdate = update
+                        stagedUpdate = null
+                        val installDir = UpdateService.detectInstallDir()
+                        installUpdateButton.isEnabled = installDir != null
+                        updateStatus.text = if (installDir != null) {
+                            tr("Neue Version ${update.version} verfügbar.", "New version ${update.version} is available.")
+                        } else {
+                            tr(
+                                "Neue Version ${update.version} verfügbar. Die automatische Installation ist nur im entpackten Windows-Paket möglich.",
+                                "New version ${update.version} is available. Automatic installation works only in the extracted Windows package.",
+                            )
+                        }
+                        if (!manual) onUpdateAvailable(update.version.toString())
+                        if (manual) {
+                            infoDialog(
+                                this@SettingsPanel,
+                                tr(
+                                    "ZeitPlaner ${update.version} ist verfügbar.\n\nDas Update-Paket wird von GitHub geladen, mit SHA-256 geprüft und nach dem Beenden installiert.",
+                                    "ZeitPlaner ${update.version} is available.\n\nThe update package is downloaded from GitHub, verified with SHA-256, and installed after ZeitPlaner exits.",
+                                ),
+                                tr("Update verfügbar", "Update available"),
+                            )
+                        }
+                    }
+                    is UpdateCheckResult.UpToDate -> {
+                        availableUpdate = null
+                        stagedUpdate = null
+                        installUpdateButton.isEnabled = false
+                        updateStatus.text = tr("ZeitPlaner ${AppInfo.VERSION} ist aktuell.", "ZeitPlaner ${AppInfo.VERSION} is up to date.")
+                        if (manual) {
+                            infoDialog(
+                                this@SettingsPanel,
+                                tr("ZeitPlaner ${AppInfo.VERSION} ist aktuell.", "ZeitPlaner ${AppInfo.VERSION} is up to date."),
+                                tr("Updates", "Updates"),
+                            )
+                        }
+                    }
+                    is UpdateCheckResult.Failure -> {
+                        updateStatus.text = tr("Update-Prüfung fehlgeschlagen: ${result.message}", "Update check failed: ${result.message}")
+                        installUpdateButton.isEnabled = availableUpdate != null && UpdateService.detectInstallDir() != null
+                        if (manual) {
+                            errorDialog(
+                                this@SettingsPanel,
+                                tr("Update-Prüfung fehlgeschlagen: ${result.message}", "Update check failed: ${result.message}"),
+                            )
+                        }
+                    }
+                }
+            }
+        }.execute()
+    }
+
+    private fun installUpdate() {
+        if (updateBusy) return
+        val update = availableUpdate ?: return
+        val installDir = UpdateService.detectInstallDir()
+        if (installDir == null) {
+            errorDialog(
+                this,
+                tr(
+                    "Die automatische Installation ist nur im entpackten Windows-Paket mit ZeitPlaner.exe, app/ und runtime/ möglich.",
+                    "Automatic installation works only in the extracted Windows package with ZeitPlaner.exe, app/, and runtime/.",
+                ),
+            )
+            return
+        }
+        val alreadyStaged = stagedUpdate
+        if (alreadyStaged != null && alreadyStaged.version == update.version) {
+            confirmAndApply(alreadyStaged, installDir)
+            return
+        }
+        updateBusy = true
+        checkUpdateButton.isEnabled = false
+        installUpdateButton.isEnabled = false
+        updateStatus.text = tr("Lade Update ${update.version} herunter und prüfe SHA-256…", "Downloading update ${update.version} and verifying SHA-256…")
+        object : SwingWorker<DownloadResult, Unit>() {
+            override fun doInBackground(): DownloadResult = UpdateService.downloadAndStage(update)
+
+            override fun done() {
+                updateBusy = false
+                checkUpdateButton.isEnabled = true
+                val result = runCatching { get() }.getOrElse { DownloadResult.Failure(it.message ?: it.javaClass.simpleName) }
+                when (result) {
+                    is DownloadResult.Ready -> {
+                        stagedUpdate = result.staged
+                        updateStatus.text = tr("Update ${update.version} ist heruntergeladen und geprüft.", "Update ${update.version} is downloaded and verified.")
+                        confirmAndApply(result.staged, installDir)
+                    }
+                    is DownloadResult.Failure -> {
+                        installUpdateButton.isEnabled = availableUpdate != null
+                        updateStatus.text = tr("Update fehlgeschlagen: ${result.message}", "Update failed: ${result.message}")
+                        errorDialog(this@SettingsPanel, tr("Update fehlgeschlagen: ${result.message}", "Update failed: ${result.message}"))
+                    }
+                }
+            }
+        }.execute()
+    }
+
+    private fun confirmAndApply(staged: StagedUpdate, installDir: Path) {
+        val confirmed = confirmDialog(
+            this,
+            tr(
+                "Update auf Version ${staged.version} ist heruntergeladen und mit SHA-256 geprüft. ZeitPlaner wird jetzt beendet, aktualisiert und neu gestartet. Fortfahren?",
+                "Update to version ${staged.version} is downloaded and verified with SHA-256. ZeitPlaner will now exit, update itself, and restart. Continue?",
+            ),
+            tr("Update installieren", "Install update"),
+        )
+        if (!confirmed) {
+            installUpdateButton.isEnabled = true
+            updateStatus.text = tr("Update ${staged.version} ist bereit zur Installation.", "Update ${staged.version} is ready to install.")
+            return
+        }
+        val launched = UpdateService.launchApplyScript(ProcessHandle.current().pid(), installDir, staged, restartArguments)
+        if (launched.isFailure) {
+            installUpdateButton.isEnabled = true
+            val reason = launched.exceptionOrNull()?.message ?: launched.exceptionOrNull()?.javaClass?.simpleName ?: "unbekannt"
+            updateStatus.text = tr("Update konnte nicht gestartet werden: $reason", "Update could not be started: $reason")
+            errorDialog(this, tr("Update konnte nicht gestartet werden: $reason", "Update could not be started: $reason"))
+            return
+        }
+        updateStatus.text = tr("Update wird installiert… ZeitPlaner startet neu.", "Installing update… ZeitPlaner will restart.")
+        onExitForUpdate()
+    }
+
     private fun openDataFolder() {
         val dir = store.dataDirectory()
         runCatching { Files.createDirectories(dir) }
@@ -369,6 +567,7 @@ class SettingsPanel(
         quietStart.minutesOfDay = settings.quietStartMinute
         quietEnd.minutesOfDay = settings.quietEndMinute
         darkModeBox.isSelected = settings.darkMode
+        autoUpdateBox.isSelected = settings.autoUpdateCheck
         wrapper.revalidate()
         wrapper.repaint()
     }

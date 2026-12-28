@@ -42,6 +42,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -78,6 +79,7 @@ fun DocumentListScreen(
     viewModel: DocumentListViewModel = hiltViewModel(),
     onOpenDocument: (Long) -> Unit = {},
     onBack: () -> Unit = {},
+    onOpenBehoerdenpost: () -> Unit = {},
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -113,6 +115,11 @@ fun DocumentListScreen(
                                 Icons.AutoMirrored.Rounded.ArrowBack,
                                 contentDescription = tr("Zurück", "Back"),
                             )
+                        }
+                    },
+                    trailing = {
+                        TextButton(onClick = onOpenBehoerdenpost) {
+                            Text(tr("Amtspost", "Authorities"))
                         }
                     },
                 )

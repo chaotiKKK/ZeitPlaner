@@ -4,10 +4,12 @@
         <include domain="database" path="." />
         <include domain="file" path="datastore/" />
         <include domain="sharedpref" path="." />
+        <exclude domain="sharedpref" path="zeitplaner_behoerdenpost.xml" />
     </cloud-backup>
     <device-transfer>
         <include domain="database" path="." />
         <include domain="file" path="datastore/" />
         <include domain="sharedpref" path="." />
+        <exclude domain="sharedpref" path="zeitplaner_behoerdenpost.xml" />
     </device-transfer>
 </data-extraction-rules>

@@ -4,8 +4,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import de.zeitplaner.app.core.AppCoordinator
+import de.zeitplaner.app.data.repository.BehoerdenpostRepository
 import de.zeitplaner.app.data.repository.DiabetesRepository
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -14,6 +16,7 @@ import javax.inject.Inject
 class AppViewModel @Inject constructor(
     private val coordinator: AppCoordinator,
     private val diabetesRepository: DiabetesRepository,
+    private val behoerdenpostRepository: BehoerdenpostRepository,
 ) : ViewModel() {
 
     val pendingOpenTaskId: StateFlow<Long?> = coordinator.pendingOpenTaskId
@@ -29,6 +32,10 @@ class AppViewModel @Inject constructor(
      * diabetes screen still reports errors for manual syncs.
      */
     fun onAppForeground() {
+        // Import new bank exports from the user-selected folder when the app comes to the front.
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { behoerdenpostRepository.autoScanIfEnabled() }
+        }
         if (foregroundSyncActive) return
         foregroundSyncActive = true
         viewModelScope.launch {

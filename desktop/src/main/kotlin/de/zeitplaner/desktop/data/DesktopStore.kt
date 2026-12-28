@@ -1,5 +1,14 @@
 package de.zeitplaner.desktop.data
 
+import de.zeitplaner.app.domain.behoerdenpost.ApplicationCatalog
+import de.zeitplaner.app.domain.behoerdenpost.ApplicantProfile
+import de.zeitplaner.app.domain.behoerdenpost.BankStatementParser
+import de.zeitplaner.app.domain.behoerdenpost.ContactChannel
+import de.zeitplaner.app.domain.behoerdenpost.PackageAttachment
+import de.zeitplaner.app.domain.behoerdenpost.PackageBuildResult
+import de.zeitplaner.app.domain.behoerdenpost.PackageRequest
+import de.zeitplaner.app.domain.behoerdenpost.SubmissionPackageBuilder
+import de.zeitplaner.app.domain.behoerdenpost.formatBytes
 import de.zeitplaner.app.domain.diabetes.DiabetesSettings
 import de.zeitplaner.app.domain.diabetes.DiabetesSettingsError
 import de.zeitplaner.app.domain.diabetes.GlucoseAlarmDecision
@@ -26,6 +35,9 @@ import de.zeitplaner.app.domain.reminder.QuietHours
 import de.zeitplaner.app.domain.rhythm.RhythmCalculator
 import de.zeitplaner.app.domain.tasks.TaskRules
 import de.zeitplaner.desktop.model.DAlarmState
+import de.zeitplaner.desktop.model.DApplicantProfile
+import de.zeitplaner.desktop.model.DBankStatement
+import de.zeitplaner.desktop.model.DBehoerdenpostSettings
 import de.zeitplaner.desktop.model.DCategory
 import de.zeitplaner.desktop.model.DCheckIn
 import de.zeitplaner.desktop.model.DDocument
@@ -33,6 +45,7 @@ import de.zeitplaner.desktop.model.DPlan
 import de.zeitplaner.desktop.model.DReading
 import de.zeitplaner.desktop.model.DRoutine
 import de.zeitplaner.desktop.model.DSettings
+import de.zeitplaner.desktop.model.DSubmissionLog
 import de.zeitplaner.desktop.model.DTask
 import de.zeitplaner.desktop.model.DTaskStep
 import de.zeitplaner.desktop.model.DesktopData
@@ -52,10 +65,12 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.Paths
 import java.nio.file.StandardCopyOption
+import java.security.MessageDigest
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import kotlin.math.roundToInt
 
 enum class CategoryError { EMPTY_NAME, INVALID_VALUES, NOT_FOUND, CANNOT_DELETE_DEFAULT, CATEGORY_IN_USE }
@@ -76,6 +91,25 @@ data class CsvImportSummary(
     val skipped: Int = 0,
     val errors: List<String> = emptyList(),
 )
+
+data class BankImportSummary(
+    val imported: Int = 0,
+    val duplicates: Int = 0,
+    val skipped: Int = 0,
+    val errors: List<String> = emptyList(),
+)
+
+sealed interface SubmissionPackageOutcome {
+    data class Success(
+        val log: DSubmissionLog,
+        val packageDir: String,
+        val pdfPath: String,
+        val instructions: List<String>,
+        val warnings: List<String>,
+    ) : SubmissionPackageOutcome
+
+    data class Failure(val errors: List<String>) : SubmissionPackageOutcome
+}
 
 sealed interface AddReadingOutcome {
     data class Added(val id: Long) : AddReadingOutcome
@@ -163,6 +197,8 @@ class DesktopStore(val dataFile: Path = defaultDataFile()) {
         scan(data.documents.map { it.id })
         scan(data.readings.map { it.id })
         scan(data.plans.map { it.id })
+        scan(data.bankStatements.map { it.id })
+        scan(data.submissions.map { it.id })
         return max + 1
     }
 
@@ -940,6 +976,305 @@ class DesktopStore(val dataFile: Path = defaultDataFile()) {
             endMillis = now,
             settings = data.glucoseSettings.toDomain(),
         )
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Authority mail (Amtspost): profile, bank statement inbox, package generation
+    // ---------------------------------------------------------------------------------------------
+
+    fun saveApplicantProfile(profile: DApplicantProfile) {
+        update(
+            data.copy(
+                applicantProfile = profile.copy(
+                    fullName = profile.fullName.trim().take(140),
+                    street = profile.street.trim().take(140),
+                    postalCode = profile.postalCode.trim().take(20),
+                    city = profile.city.trim().take(80),
+                    email = profile.email.trim().take(140),
+                    phone = profile.phone.trim().take(60),
+                    place = profile.place.trim().take(80),
+                ),
+            ),
+        )
+    }
+
+    fun saveBehoerdenpostSettings(settings: DBehoerdenpostSettings) {
+        update(
+            data.copy(
+                behoerdenpostSettings = settings.copy(
+                    inboxFolder = settings.inboxFolder.trim().take(1000),
+                    lastScanImported = settings.lastScanImported.coerceAtLeast(0),
+                ),
+            ),
+        )
+    }
+
+    fun behoerdenpostDir(): Path = dataDirectory().resolve("behoerdenpost")
+    fun bankStatementDir(): Path = behoerdenpostDir().resolve("kontoauszuege")
+    fun packagesDir(): Path = behoerdenpostDir().resolve("pakete")
+
+    fun applicantProfile(): ApplicantProfile = with(data.applicantProfile) {
+        ApplicantProfile(fullName, street, postalCode, city, email, phone, place.ifBlank { city })
+    }
+
+    fun importBankStatements(
+        files: List<Path>,
+        source: String = "MANUAL",
+        now: Long = System.currentTimeMillis(),
+    ): BankImportSummary {
+        if (files.isEmpty()) return BankImportSummary()
+        var imported = 0
+        var duplicates = 0
+        var skipped = 0
+        val errors = mutableListOf<String>()
+        val existingHashes = data.bankStatements.mapTo(mutableSetOf()) { it.sha256 }
+        val newStatements = data.bankStatements.toMutableList()
+        var next = nextId()
+        for (file in files) {
+            val name = file.fileName?.toString().orEmpty()
+            try {
+                if (name.isBlank() || !Files.isRegularFile(file) || !BankStatementParser.isSupported(name)) {
+                    skipped++
+                    errors += "$name: Dateityp wird nicht unterstützt."
+                    continue
+                }
+                val size = Files.size(file)
+                if (size <= 0L || size > SubmissionPackageBuilder.MAX_ATTACHMENT_BYTES) {
+                    skipped++
+                    errors += "$name: Datei ist leer oder größer als 25 MB."
+                    continue
+                }
+                val bytes = Files.readAllBytes(file)
+                val hash = sha256Hex(bytes)
+                if (hash in existingHashes) {
+                    duplicates++
+                    continue
+                }
+                val safeName = SubmissionPackageBuilder.sanitizeFileName(name)
+                val storedName = "${hash.take(16)}_$safeName"
+                val dir = bankStatementDir()
+                Files.createDirectories(dir)
+                Files.write(dir.resolve(storedName), bytes)
+                val parsed = BankStatementParser.parse(name, bytes)
+                newStatements += DBankStatement(
+                    id = next++,
+                    fileName = safeName,
+                    storedName = storedName,
+                    sha256 = hash,
+                    format = parsed.format.name,
+                    bank = parsed.bank,
+                    account = parsed.account,
+                    periodFromEpochDay = parsed.periodFromEpochDay,
+                    periodToEpochDay = parsed.periodToEpochDay,
+                    transactionCount = parsed.transactionCount,
+                    creditsCents = parsed.creditsCents,
+                    debitsCents = parsed.debitsCents,
+                    currency = parsed.currency,
+                    source = source,
+                    importedAt = now,
+                    sizeBytes = size,
+                    warning = parsed.warnings.joinToString(" "),
+                )
+                existingHashes += hash
+                imported++
+            } catch (error: Exception) {
+                skipped++
+                errors += "$name: ${error.message ?: error.javaClass.simpleName}"
+            }
+        }
+        if (imported > 0) update(data.copy(bankStatements = newStatements))
+        return BankImportSummary(imported, duplicates, skipped, errors)
+    }
+
+    fun scanBankInbox(now: Long = System.currentTimeMillis()): BankImportSummary {
+        val folderText = data.behoerdenpostSettings.inboxFolder
+        if (folderText.isBlank()) return BankImportSummary()
+        val folder = Paths.get(folderText)
+        if (!Files.isDirectory(folder)) {
+            val message = "Bankordner nicht gefunden: $folderText"
+            return BankImportSummary(skipped = 1, errors = listOf(message))
+        }
+        val files = try {
+            Files.newDirectoryStream(folder).use { stream ->
+                stream.filter { Files.isRegularFile(it) && BankStatementParser.isSupported(it.fileName.toString()) }
+                    .sortedBy { it.fileName.toString().lowercase() }
+            }
+        } catch (error: Exception) {
+            return BankImportSummary(skipped = 1, errors = listOf("Bankordner konnte nicht gelesen werden: ${error.message ?: error.javaClass.simpleName}"))
+        }
+        val summary = importBankStatements(files, "FOLDER", now)
+        val settings = data.behoerdenpostSettings
+        if (settings.lastScanAt != now || settings.lastScanImported != summary.imported) {
+            update(data.copy(behoerdenpostSettings = settings.copy(lastScanAt = now, lastScanImported = summary.imported)))
+        }
+        return summary
+    }
+
+    fun deleteBankStatement(id: Long) {
+        val statement = data.bankStatements.firstOrNull { it.id == id } ?: return
+        runCatching { Files.deleteIfExists(bankStatementDir().resolve(statement.storedName)) }
+        update(data.copy(bankStatements = data.bankStatements.filterNot { it.id == id }))
+    }
+
+    fun createSubmissionPackage(
+        templateId: String,
+        authorityId: String,
+        subject: String,
+        body: String,
+        reference: String,
+        statementIds: Collection<Long>,
+        extraFiles: List<Path> = emptyList(),
+        customName: String = "",
+        customAddress: String = "",
+        customUrl: String = "",
+        english: Boolean = false,
+        now: Long = System.currentTimeMillis(),
+        dateEpochDay: Long = LocalDate.now().toEpochDay(),
+    ): SubmissionPackageOutcome {
+        val template = ApplicationCatalog.template(templateId)
+        val catalogAuthority = ApplicationCatalog.authority(authorityId)
+        val isCustom = catalogAuthority.id == "custom"
+        val authorityName = if (isCustom) customName.trim() else catalogAuthority.name
+        val authorityAddress = if (isCustom) customAddress.trim() else catalogAuthority.address
+        val channel = if (isCustom) ContactChannel.CUSTOM else catalogAuthority.channel
+        val officialUrl = when {
+            isCustom -> customUrl.trim()
+            catalogAuthority.id == template.authorityId -> ApplicationCatalog.officialUrlFor(template, catalogAuthority)
+            else -> catalogAuthority.url
+        }
+        val selected = statementIds.distinct().mapNotNull { id -> data.bankStatements.firstOrNull { it.id == id } }
+        val attachments = mutableListOf<PackageAttachment>()
+        val metadata = mutableListOf<String>()
+        val readErrors = mutableListOf<String>()
+        for (statement in selected) {
+            val file = bankStatementDir().resolve(statement.storedName)
+            if (!Files.isRegularFile(file)) {
+                readErrors += "${statement.fileName}: gespeicherte Datei fehlt."
+                continue
+            }
+            runCatching { Files.readAllBytes(file) }.onSuccess { bytes ->
+                attachments += PackageAttachment(statement.fileName, bytes, if (english) "Bank statement" else "Kontoauszug")
+                val period = StatementSummaryText.of(statement)
+                val details = buildList {
+                    if (statement.bank.isNotBlank()) add(statement.bank)
+                    if (statement.account.isNotBlank()) add(statement.account)
+                    if (period.isNotBlank()) add(period)
+                    if (statement.transactionCount > 0) add(if (english) "${statement.transactionCount} transactions" else "${statement.transactionCount} Buchungen")
+                    add(formatBytes(statement.sizeBytes))
+                }.joinToString(" · ")
+                metadata += "${statement.fileName}: $details"
+            }.onFailure { error ->
+                readErrors += "${statement.fileName}: ${error.message ?: error.javaClass.simpleName}"
+            }
+        }
+        val extras = mutableListOf<PackageAttachment>()
+        for (file in extraFiles) {
+            val name = file.fileName?.toString().orEmpty()
+            try {
+                if (!Files.isRegularFile(file)) {
+                    readErrors += "$name: Datei nicht gefunden."
+                    continue
+                }
+                if (Files.size(file) > SubmissionPackageBuilder.MAX_ATTACHMENT_BYTES) {
+                    readErrors += "$name: größer als 25 MB."
+                    continue
+                }
+                extras += PackageAttachment(name, Files.readAllBytes(file), if (english) "Attachment" else "Anlage")
+            } catch (error: Exception) {
+                readErrors += "$name: ${error.message ?: error.javaClass.simpleName}"
+            }
+        }
+        if (readErrors.isNotEmpty()) return SubmissionPackageOutcome.Failure(readErrors)
+        val profile = applicantProfile()
+        val request = PackageRequest(
+            profile = profile,
+            authorityName = authorityName,
+            authorityAddress = authorityAddress,
+            channel = channel,
+            officialUrl = officialUrl,
+            templateTitle = if (english) template.titleEn else template.titleDe,
+            subject = subject.trim(),
+            reference = reference.trim(),
+            body = body.trim(),
+            place = profile.place.ifBlank { profile.city },
+            dateEpochDay = dateEpochDay,
+            statements = attachments,
+            extraAttachments = extras,
+            statementMetadata = metadata,
+            english = english,
+        )
+        val built = when (val result = SubmissionPackageBuilder.build(request)) {
+            is PackageBuildResult.Failure -> return SubmissionPackageOutcome.Failure(result.errors)
+            is PackageBuildResult.Success -> result.pkg
+        }
+        return try {
+            val id = nextId()
+            val stamp = LocalDateTime.ofInstant(Instant.ofEpochMilli(now), ZoneId.systemDefault())
+                .format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss"))
+            val packageDir = packagesDir().resolve("${stamp}_${template.id}_$id")
+            Files.createDirectories(packageDir)
+            val pdfPath = packageDir.resolve(built.letterFileName)
+            Files.write(pdfPath, built.letterPdf)
+            for (attachment in built.attachments) {
+                Files.write(packageDir.resolve(attachment.fileName), attachment.bytes)
+            }
+            Files.writeString(packageDir.resolve(built.manifestFileName), built.manifestText)
+            val log = DSubmissionLog(
+                id = id,
+                createdAt = now,
+                authorityId = catalogAuthority.id,
+                authorityName = authorityName,
+                templateId = template.id,
+                subject = subject.trim(),
+                channel = channel.name,
+                officialUrl = built.officialUrl,
+                packageDir = packageDir.toString(),
+                pdfPath = pdfPath.toString(),
+                fileNames = listOf(built.letterFileName) + built.attachments.map { it.fileName },
+                status = "PREPARED",
+            )
+            update(data.copy(submissions = data.submissions + log))
+            SubmissionPackageOutcome.Success(log, packageDir.toString(), pdfPath.toString(), built.instructions, built.warnings)
+        } catch (error: Exception) {
+            SubmissionPackageOutcome.Failure(listOf("Paket konnte nicht gespeichert werden: ${error.message ?: error.javaClass.simpleName}"))
+        }
+    }
+
+    fun markSubmissionSubmitted(
+        id: Long,
+        submitted: Boolean,
+        reference: String = "",
+        now: Long = System.currentTimeMillis(),
+    ) {
+        val existing = data.submissions.firstOrNull { it.id == id } ?: return
+        val updated = existing.copy(
+            status = if (submitted) "SUBMITTED" else "PREPARED",
+            submittedAt = if (submitted) existing.submittedAt ?: now else null,
+            reference = reference.trim().take(160),
+        )
+        update(data.copy(submissions = data.submissions.map { if (it.id == id) updated else it }))
+    }
+
+    private fun sha256Hex(bytes: ByteArray): String =
+        MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it.toInt() and 0xff) }
+
+    private object StatementSummaryText {
+        fun of(statement: DBankStatement): String {
+            val from = statement.periodFromEpochDay
+            val to = statement.periodToEpochDay
+            return when {
+                from != null && to != null && from == to -> formatGermanDate(from)
+                from != null && to != null -> "${formatGermanDate(from)} – ${formatGermanDate(to)}"
+                from != null -> "ab ${formatGermanDate(from)}"
+                to != null -> "bis ${formatGermanDate(to)}"
+                else -> ""
+            }
+        }
+
+        private fun formatGermanDate(epochDay: Long): String {
+            val date = LocalDate.ofEpochDay(epochDay)
+            return "%02d.%02d.%04d".format(date.dayOfMonth, date.monthValue, date.year)
+        }
     }
 
     // ---------------------------------------------------------------------------------------------

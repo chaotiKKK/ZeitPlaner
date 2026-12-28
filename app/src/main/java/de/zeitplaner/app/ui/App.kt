@@ -44,6 +44,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import de.zeitplaner.app.ui.behoerdenpost.BehoerdenpostScreen
 import de.zeitplaner.app.ui.diabetes.DiabetesScreen
 import de.zeitplaner.app.ui.documents.DocumentEditScreen
 import de.zeitplaner.app.ui.documents.DocumentListScreen
@@ -63,6 +64,7 @@ private const val ROUTE_SETTINGS = "settings"
 private const val ROUTE_TASK_EDIT = "task_edit?taskId={taskId}&source={source}"
 private const val ROUTE_DOCUMENTS = "documents?due={due}"
 private const val ROUTE_DOCUMENT_EDIT = "document_edit?documentId={documentId}"
+private const val ROUTE_BEHOERDENPOST = "behoerdenpost"
 
 private fun documentsRoute(dueOnly: Boolean = false): String = "documents?due=${if (dueOnly) 1 else 0}"
 private const val ROUTE_DIABETES = "diabetes"
@@ -282,6 +284,18 @@ fun App(
                     onOpenDocument = { documentId ->
                         navController.navigate("document_edit?documentId=$documentId")
                     },
+                    onBack = {
+                        if (!navController.popBackStack()) {
+                            navigateToTab(navController, ROUTE_TASKS)
+                        }
+                    },
+                    onOpenBehoerdenpost = {
+                        navController.navigate(ROUTE_BEHOERDENPOST) { launchSingleTop = true }
+                    },
+                )
+            }
+            composable(route = ROUTE_BEHOERDENPOST) {
+                BehoerdenpostScreen(
                     onBack = {
                         if (!navController.popBackStack()) {
                             navigateToTab(navController, ROUTE_TASKS)

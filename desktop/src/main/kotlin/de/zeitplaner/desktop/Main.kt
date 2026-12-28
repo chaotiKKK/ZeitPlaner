@@ -7,6 +7,8 @@ import de.zeitplaner.app.domain.model.RecurrenceType
 import de.zeitplaner.app.domain.rhythm.RhythmCalculator
 import de.zeitplaner.desktop.data.AddReadingOutcome
 import de.zeitplaner.desktop.data.DesktopStore
+import de.zeitplaner.desktop.data.SubmissionPackageOutcome
+import de.zeitplaner.desktop.model.DApplicantProfile
 import de.zeitplaner.desktop.model.DCategory
 import de.zeitplaner.desktop.model.DDocument
 import de.zeitplaner.desktop.model.DRoutine
@@ -15,6 +17,7 @@ import de.zeitplaner.desktop.model.DTaskStep
 import de.zeitplaner.desktop.ui.MainFrame
 import de.zeitplaner.desktop.ui.applyLookAndFeel
 import de.zeitplaner.desktop.ui.englishUi
+import de.zeitplaner.desktop.update.UpdateService
 import java.awt.GraphicsEnvironment
 import java.nio.file.Files
 import java.nio.file.Path
@@ -23,7 +26,6 @@ import java.time.LocalDate
 import javax.swing.SwingUtilities
 import kotlin.system.exitProcess
 
-private const val APP_VERSION = "1.5.0"
 
 fun main(args: Array<String>) {
     var dataDir: String? = null
@@ -50,7 +52,7 @@ fun main(args: Array<String>) {
     }
     if (dataDir != null) System.setProperty("zeitplaner.dataDir", dataDir)
     if (showVersion) {
-        println("ZeitPlaner $APP_VERSION (Windows)")
+        println("ZeitPlaner ${AppInfo.VERSION} (Windows)")
         return
     }
     if (selfCheck) {
@@ -60,13 +62,13 @@ fun main(args: Array<String>) {
         System.err.println("ZeitPlaner requires a graphical desktop (Windows). Use --selfcheck for a headless smoke test.")
         exitProcess(1)
     }
-    launchUi(dataDir)
+    launchUi(dataDir, args.toList())
 }
 
 private fun printUsage() {
     println(
         """
-        ZeitPlaner $APP_VERSION (Windows)
+        ZeitPlaner ${AppInfo.VERSION} (Windows)
         Usage: ZeitPlaner.exe [options]
           --version            Print the version and exit
           --selfcheck          Run a headless local store/domain smoke test and exit
@@ -77,13 +79,13 @@ private fun printUsage() {
     )
 }
 
-private fun launchUi(dataDir: String?) {
+private fun launchUi(dataDir: String?, restartArguments: List<String>) {
     SwingUtilities.invokeLater {
         try {
             val store = if (dataDir != null) DesktopStore(Paths.get(dataDir).resolve("zeitplaner.json")) else DesktopStore()
             store.load()
             applyLookAndFeel(store.data.settings.darkMode)
-            val frame = MainFrame(store)
+            val frame = MainFrame(store, restartArguments)
             frame.isVisible = true
         } catch (error: Throwable) {
             error.printStackTrace()
@@ -113,11 +115,12 @@ private fun runSelfCheck(): Int {
         }
     }
     try {
-        println("ZeitPlaner $APP_VERSION selfcheck")
+        println("ZeitPlaner ${AppInfo.VERSION} selfcheck")
         println("  data: ${file.toAbsolutePath()}")
         val store = DesktopStore(file)
         store.load()
         check("default categories", store.data.categories.size >= 5, "${store.data.categories.size}")
+        check("update version comparison", UpdateService.compareVersions(AppInfo.VERSION, AppInfo.VERSION) == 0 && UpdateService.compareVersions(AppInfo.VERSION, "1.5.0") == 1)
         check("default data file on Windows is %APPDATA%\\ZeitPlaner\\zeitplaner.json",
             DesktopStore.defaultDataFile().fileName.toString() == "zeitplaner.json")
 
@@ -196,6 +199,28 @@ private fun runSelfCheck(): Int {
             "reload keeps steps and appearance",
             reloaded.data.tasks.first { it.name == "Selbsttest-Aufgabe" }.steps.size == 2 && reloaded.data.settings.darkMode,
         )
+
+        // Authority mail: local bank statement import, PDF package, manual submission log.
+        store.saveApplicantProfile(DApplicantProfile("Selbsttest", "Musterstraße 1", "65183", "Wiesbaden"))
+        val statementFile = tempDir.resolve("Kontoauszug_2026-05.csv")
+        Files.writeString(statementFile, "Buchungstag;Betrag;Währung\n05.05.2026;1500,00;EUR\n")
+        val bankImport = store.importBankStatements(listOf(statementFile), now = now)
+        check("bank statement import", bankImport.imported == 1 && store.data.bankStatements.size == 1, bankImport.errors.joinToString())
+        val packageOutcome = store.createSubmissionPackage(
+            templateId = "buergergeld-neu",
+            authorityId = "jobcenter",
+            subject = "Antrag auf Bürgergeld",
+            body = "hiermit beantrage ich Bürgergeld.",
+            reference = "",
+            statementIds = store.data.bankStatements.map { it.id },
+            now = now,
+            dateEpochDay = LocalDate.now().toEpochDay(),
+        )
+        check("authority mail package", packageOutcome is SubmissionPackageOutcome.Success)
+        if (packageOutcome is SubmissionPackageOutcome.Success) {
+            check("package folder has PDF and manifest", Files.isRegularFile(Path.of(packageOutcome.pdfPath)) && Files.isRegularFile(Path.of(packageOutcome.packageDir, "UEBERGABE.txt")))
+            check("package is not auto-submitted", packageOutcome.log.status == "PREPARED" && store.data.submissions.size == 1)
+        }
 
         // Verify all exported unit formatting helpers run without a display.
         check("glucose formatting", GlucoseCalculator.format(120.0, de.zeitplaner.app.domain.diabetes.GlucoseUnit.MG_DL).contains("120"))

@@ -1,6 +1,7 @@
 package de.zeitplaner.desktop.ui
 
 import de.zeitplaner.app.domain.diabetes.GlucoseAlarmDecision
+import de.zeitplaner.desktop.AppInfo
 import de.zeitplaner.desktop.data.DesktopStore
 import de.zeitplaner.desktop.model.DTask
 import de.zeitplaner.desktop.model.toDomain
@@ -32,8 +33,11 @@ import javax.swing.SwingUtilities
 import javax.swing.Timer
 import javax.swing.border.EmptyBorder
 
-/** Main window with seven tabs, tray icon, task reminders, and glucose alarm dialogs. */
-class MainFrame(private val store: DesktopStore) : JFrame(baseTitle()) {
+/** Main window with eight tabs, tray icon, task reminders, and glucose alarm dialogs. */
+class MainFrame(
+    private val store: DesktopStore,
+    private val restartArguments: List<String> = emptyList(),
+) : JFrame(baseTitle()) {
 
     private lateinit var tabs: JTabbedPane
     private lateinit var todayPanel: TodayPanel
@@ -42,6 +46,7 @@ class MainFrame(private val store: DesktopStore) : JFrame(baseTitle()) {
     private lateinit var routinesPanel: RoutinesPanel
     private lateinit var diabetesPanel: DiabetesPanel
     private lateinit var documentsPanel: DocumentsPanel
+    private lateinit var behoerdenpostPanel: BehoerdenpostPanel
     private lateinit var settingsPanel: SettingsPanel
 
     private var trayIcon: TrayIcon? = null
@@ -77,6 +82,7 @@ class MainFrame(private val store: DesktopStore) : JFrame(baseTitle()) {
         })
 
         refreshAll()
+        settingsPanel.maybeAutoCheck()
         tickTimer.start()
     }
 
@@ -92,13 +98,32 @@ class MainFrame(private val store: DesktopStore) : JFrame(baseTitle()) {
         routinesPanel = RoutinesPanel(store)
         diabetesPanel = DiabetesPanel(store) { decision -> handleAlarmDecision(decision) }
         documentsPanel = DocumentsPanel(store)
-        settingsPanel = SettingsPanel(store) { dark -> applyTheme(dark) }
+        behoerdenpostPanel = BehoerdenpostPanel(store)
+        settingsPanel = SettingsPanel(
+            store = store,
+            onThemeChange = { dark -> applyTheme(dark) },
+            onUpdateAvailable = { version ->
+                runCatching {
+                    trayIcon?.displayMessage(
+                        tr("Update verfügbar", "Update available"),
+                        tr(
+                            "ZeitPlaner $version ist verfügbar. In den Einstellungen herunterladen und installieren.",
+                            "ZeitPlaner $version is available. Download and install it in Settings.",
+                        ),
+                        TrayIcon.MessageType.INFO,
+                    )
+                }
+            },
+            onExitForUpdate = { exitApp() },
+            restartArguments = restartArguments,
+        )
         tabs.addTab(tr("Heute", "Today"), todayPanel)
         tabs.addTab(tr("Aufgaben", "Tasks"), tasksPanel)
         tabs.addTab(tr("Planer", "Planner"), plannerPanel)
         tabs.addTab(tr("Alltag", "Routines"), routinesPanel)
         tabs.addTab(tr("Diabetes", "Diabetes"), diabetesPanel)
         tabs.addTab(tr("Post", "Mail"), documentsPanel)
+        tabs.addTab(tr("Amtspost", "Authorities"), behoerdenpostPanel)
         tabs.addTab(tr("Einstellungen", "Settings"), settingsPanel)
         contentPane.removeAll()
         contentPane.background = BG_COLOR
@@ -109,7 +134,7 @@ class MainFrame(private val store: DesktopStore) : JFrame(baseTitle()) {
 
     /** Switches FlatLaf light/dark, rebuilds all panels, and reopens modeless alert dialogs. */
     private fun applyTheme(dark: Boolean) {
-        val selected = if (::tabs.isInitialized) tabs.selectedIndex else 6
+        val selected = if (::tabs.isInitialized) tabs.selectedIndex else 7
         val reminderTaskId = activeReminderTaskId
         val glucoseDecision = activeGlucoseDecision
         activeReminderDialog?.let { dialog ->
@@ -164,7 +189,7 @@ class MainFrame(private val store: DesktopStore) : JFrame(baseTitle()) {
             exitItem.addActionListener { SwingUtilities.invokeLater { exitApp() } }
             popup.add(exitItem)
 
-            val icon = TrayIcon(appIconImage(64), "ZeitPlaner 1.5.0", popup)
+            val icon = TrayIcon(appIconImage(64), "ZeitPlaner ${AppInfo.VERSION}", popup)
             icon.isImageAutoSize = true
             icon.addActionListener { SwingUtilities.invokeLater { showMainWindow() } }
             SystemTray.getSystemTray().add(icon)
@@ -222,6 +247,7 @@ class MainFrame(private val store: DesktopStore) : JFrame(baseTitle()) {
             routinesPanel.refreshData()
             diabetesPanel.refreshData()
             documentsPanel.refreshData()
+            behoerdenpostPanel.refreshData()
             settingsPanel.refreshData()
         } finally {
             refreshing = false
@@ -230,6 +256,7 @@ class MainFrame(private val store: DesktopStore) : JFrame(baseTitle()) {
 
     private fun tick() {
         if (refreshing) return
+        runCatching { settingsPanel.maybeAutoCheck() }
         val today = LocalDate.now()
         if (today != lastDay) {
             lastDay = today
@@ -500,6 +527,6 @@ class MainFrame(private val store: DesktopStore) : JFrame(baseTitle()) {
         text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\n", "<br>")
 
     companion object {
-        fun baseTitle(): String = tr("ZeitPlaner 1.5.0 (Windows)", "ZeitPlaner 1.5.0 (Windows)")
+        fun baseTitle(): String = tr("ZeitPlaner ${AppInfo.VERSION} (Windows)", "ZeitPlaner ${AppInfo.VERSION} (Windows)")
     }
 }

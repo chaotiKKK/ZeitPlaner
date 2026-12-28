@@ -1,24 +1,24 @@
 #!/usr/bin/env bash
 # Builds the portable Windows x64 package of ZeitPlaner:
 #   - runs the shared domain tests and the desktop store tests
-#   - builds the fat jar (desktop/build/libs/ZeitPlaner-1.5.0.jar)
+#   - builds the fat jar (desktop/build/libs/ZeitPlaner-1.7.0.jar)
 #   - bundles the Temurin 17 Windows x64 JRE and wraps the jar with Launch4j
 #     into ZeitPlaner.exe (with icon and version info)
-#   - writes dist/ZeitPlaner-v1.5.0-windows-x64.zip
+#   - writes dist/ZeitPlaner-v1.7.0-windows-x64.zip
 #
 # Requirements: bash, JDK 17 (JAVA_HOME or java on PATH), curl, unzip, zip, tar, python3.
 # Downloads (cached under desktop/build/windows-cache):
 #   - Launch4j 3.50 (BSD-3-Clause), https://launch4j.sourceforge.net/
-#   - Eclipse Temurin 17 JRE for Windows x64 (GPLv2 + Classpath Exception), https://adoptium.net/
+#   - Eclipse Temurin 17.0.21.1+2 JRE for Windows x64 (GPLv2 + Classpath Exception), https://adoptium.net/
 #
-# The existing Android APKs in dist/ are not touched. The EXE is not code-signed;
-# Windows SmartScreen may show a warning on first start.
+# The existing Android APKs in dist/ are not touched. Local builds are not code-signed;
+# the SignPath signing workflow (see README / docs/SIGNING.md) signs the release EXE.
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 
-VERSION="1.5.0"
+VERSION="1.7.0"
 PACKAGE_NAME="ZeitPlaner-v${VERSION}-windows-x64"
 BUILD_DIR="$ROOT_DIR/desktop/build/windows"
 CACHE_DIR="$ROOT_DIR/desktop/build/windows-cache"
@@ -29,8 +29,10 @@ OUT_ZIP="$DIST_DIR/${PACKAGE_NAME}.zip"
 L4J_TGZ="$CACHE_DIR/launch4j-3.50-linux-x64.tgz"
 L4J_DIR="$CACHE_DIR/launch4j"
 JRE_ZIP="$CACHE_DIR/temurin-jre17-windows-x64.zip"
-JRE_URL="https://api.adoptium.net/v3/binary/latest/17/ga/windows/x64/jre/hotspot/normal/eclipse?project=jdk"
+JRE_URL="https://api.adoptium.net/v3/binary/version/jdk-17.0.21.1%2B2/windows/x64/jre/hotspot/normal/eclipse"
 L4J_URL="https://sourceforge.net/projects/launch4j/files/launch4j-3/3.50/launch4j-3.50-linux-x64.tgz/download"
+L4J_SHA256="a6ad95c2fb6300410543288308b4eeae72ecd1df033928dfc524ba539bbc4d36"
+JRE_SHA256="739d8f2fd286dc2736d55cc8c9260980baefd275ad48cda242335bb0f08e0795"
 
 fail() {
     echo "Fehler: $*" >&2
@@ -44,7 +46,7 @@ else
     JAVA="$(command -v java || true)"
 fi
 [ -n "$JAVA" ] || fail "Java 17 nicht gefunden. Bitte JAVA_HOME setzen."
-for tool in curl unzip zip tar python3; do
+for tool in curl unzip zip tar python3 sha256sum; do
     command -v "$tool" >/dev/null 2>&1 || fail "Benötigtes Werkzeug fehlt: $tool"
 done
 
@@ -66,23 +68,32 @@ echo "==> Selbsttest des JAR (headless) ..."
 mkdir -p "$CACHE_DIR" "$BUILD_DIR" "$DIST_DIR"
 
 download() {
-    local url="$1" dest="$2" label="$3"
+    local url="$1" dest="$2" label="$3" expected="$4"
     if [ -s "$dest" ]; then
+        local cached
+        cached="$(sha256sum "$dest" | cut -d' ' -f1)"
+        [ "$cached" = "$expected" ] || fail "$label im Cache hat eine unerwartete SHA-256-Prüfsumme ($cached)."
         return
     fi
     echo "==> Lade $label ..."
     curl -fL --retry 3 --connect-timeout 20 -o "$dest.part" "$url" || fail "$label konnte nicht geladen werden."
+    local actual
+    actual="$(sha256sum "$dest.part" | cut -d' ' -f1)"
+    if [ "$actual" != "$expected" ]; then
+        rm -f "$dest.part"
+        fail "$label hat eine unerwartete SHA-256-Prüfsumme ($actual)."
+    fi
     mv "$dest.part" "$dest"
 }
 
-download "$L4J_URL" "$L4J_TGZ" "Launch4j 3.50"
+download "$L4J_URL" "$L4J_TGZ" "Launch4j 3.50" "$L4J_SHA256"
 if [ ! -f "$L4J_DIR/launch4j.jar" ]; then
     tar -xzf "$L4J_TGZ" -C "$CACHE_DIR"
 fi
 [ -f "$L4J_DIR/launch4j.jar" ] || fail "Launch4j konnte nicht entpackt werden."
 [ -f "$L4J_DIR/LICENSE.txt" ] || fail "Launch4j-Lizenzdatei fehlt."
 
-download "$JRE_URL" "$JRE_ZIP" "Eclipse Temurin 17 JRE (Windows x64)"
+download "$JRE_URL" "$JRE_ZIP" "Eclipse Temurin 17.0.21.1+2 JRE (Windows x64)" "$JRE_SHA256"
 
 echo "==> Paket zusammenstellen: $PACKAGE_NAME"
 rm -rf "$STAGE_DIR"
@@ -245,6 +256,7 @@ cat > "$STAGE_DIR/launch4j.xml" <<EOF
     <requiresJdk>false</requiresJdk>
     <requires64Bit>true</requires64Bit>
     <minVersion>17</minVersion>
+    <opt>-Dzeitplaner.installDir=.</opt>
   </jre>
   <versionInfo>
     <fileVersion>${VERSION}.0</fileVersion>
@@ -274,6 +286,7 @@ content = (
     "rem Fallback start if ZeitPlaner.exe is blocked by SmartScreen or antivirus.\r\n"
     "setlocal\r\n"
     "set \"DIR=%~dp0\"\r\n"
+    "cd /d \"%DIR%\"\r\n"
     "if not exist \"%DIR%runtime\\bin\\javaw.exe\" (\r\n"
     "  echo Java runtime not found: %DIR%runtime\\bin\\javaw.exe\r\n"
     "  pause\r\n"
@@ -304,15 +317,19 @@ Starten
    verschieben: der Ordner "runtime" und der Ordner "app" werden benötigt.
 2. ZeitPlaner.exe doppelklicken. Es ist keine Installation und kein Java auf dem PC nötig
    (eine Temurin-JRE {jre_version} für Windows x64 ist im Ordner "runtime" enthalten).
-3. Falls Windows SmartScreen oder ein Virenscanner warnt: Die EXE ist nicht signiert.
-   Über "Weitere Informationen" → "Trotzdem ausführen" starten oder alternativ
-   ZeitPlaner.bat doppelklicken (startet dasselbe JAR mit der mitgelieferten Laufzeit).
+3. Windows SmartScreen kann die EXE beim ersten Start prüfen. Offizielle Releases werden
+   über SignPath Foundation signiert, sobald die Freigabe vorliegt (siehe README, Code
+   signing policy); lokale Builds sind unsigniert. Bei einer Warnung: Über "Weitere
+   Informationen" → "Trotzdem ausführen" starten oder alternativ ZeitPlaner.bat
+   doppelklicken (startet dasselbe JAR mit der mitgelieferten Laufzeit).
 
 Speicherort der Daten
 ---------------------
 Alle Daten liegen ausschließlich lokal in:
   %APPDATA%\\ZeitPlaner\\zeitplaner.json
-(kein Internet, kein Konto, keine Cloud). Ein anderer Datenordner ist über den Startparameter
+(kein Konto, keine Cloud). Nur die optionale Update-Prüfung und der Update-Download nutzen
+GitHub; die automatische Update-Prüfung lässt sich in den Einstellungen abschalten.
+Ein anderer Datenordner ist über den Startparameter
 "--data-dir=Pfad" möglich, z. B.:  ZeitPlaner.exe --data-dir=D:\\ZeitPlanerDaten
 Eine Sicherung (JSON) lässt sich in den Einstellungen exportieren und importieren.
 Die Android-App und die Windows-App nutzen getrennte Datenbestände; die Android-Datenbank
@@ -336,6 +353,8 @@ Funktionen der Windows-Version
 - Post: Dokumente mit Typ, Status, Fälligkeit, Suche, Notizen, Tags und optionaler
   Verknüpfung zu einer lokalen Datei (öffnen mit dem Systemprogramm)
 - Einstellungen: Kategorien, Darstellung (Hell-/Dunkelmodus), Ruhezeiten, Datenordner, JSON-Sicherung
+- Updates: prüft höchstens einmal täglich auf GitHub nach einer neuen Version, lädt das
+  Windows-Paket herunter, prüft die SHA-256-Prüfsumme und installiert es nach dem Beenden
 
 Wichtige Grenzen
 ----------------
@@ -466,4 +485,4 @@ echo "    Paket:  $OUT_ZIP"
 echo "    Größe:  $(du -h "$OUT_ZIP" | cut -f1) ($(stat -c %s "$OUT_ZIP") Bytes)"
 echo "    SHA256: $(sha256sum "$OUT_ZIP" | cut -d' ' -f1)"
 echo "    JRE:    Temurin $JRE_VERSION"
-echo "    Hinweis: Die EXE ist nicht signiert und wurde nicht auf einem Windows-System gestartet."
+echo "    Hinweis: Die EXE ist in lokalen Builds nicht signiert und wurde nicht auf einem Windows-System gestartet."

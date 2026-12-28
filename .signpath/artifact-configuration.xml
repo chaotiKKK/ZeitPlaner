@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  SignPath artifact configuration for the portable Windows launcher ZeitPlaner.exe.
+
+  The workflow uploads ZeitPlaner.exe with actions/upload-artifact (which wraps the single
+  file in a ZIP), so the root element is <zip-file>. Paste this file into the SignPath
+  project under Artifact configurations with the slug "windows-exe" (or set the repository
+  variable SIGNPATH_ARTIFACT_CONFIGURATION_SLUG to match).
+
+  The "version" parameter is passed by .github/workflows/sign-windows.yml and must match
+  the Launch4j version resource created by scripts/build-windows.sh.
+-->
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <parameters>
+    <parameter name="version" required="true" />
+  </parameters>
+  <zip-file>
+    <pe-file path="ZeitPlaner.exe"
+             product-name="ZeitPlaner"
+             product-version="${version}"
+             company-name="ZeitPlaner"
+             original-filename="ZeitPlaner.exe">
+      <authenticode-sign />
+    </pe-file>
+  </zip-file>
+</artifact-configuration>

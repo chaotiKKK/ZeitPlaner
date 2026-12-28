@@ -3,4 +3,5 @@
     <include domain="database" path="." />
     <include domain="file" path="datastore/" />
     <include domain="sharedpref" path="." />
+    <exclude domain="sharedpref" path="zeitplaner_behoerdenpost.xml" />
 </full-backup-content>
